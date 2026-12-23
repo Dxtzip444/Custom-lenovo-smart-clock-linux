@@ -373,7 +373,7 @@ static void read_weather(void)
 					continue;
 				wx_hours.h[n].t = t;
 				wx_hours.h[n].temp = LV_CLAMP(-99, wx_hours.h[n].temp, 150);
-				wx_hours.h[n].pop = LV_CLAMP(0, wx_hours.h[n].pop, 100);
+				wx_hours.h[n].pop = LV_CLAMP(-1, wx_hours.h[n].pop, 100);
 				wx_hours.h[n].wind = LV_CLAMP(0, wx_hours.h[n].wind, 250);
 				n++;
 			}

@@ -75,6 +75,17 @@ static const char *opt(int argc, char **argv, const char *key, const char *def)
 			return argv[i] + n + 1;
 	return def;
 }
+static void wait_painter(void) /* it runs in real time */
+{
+	bool done = false;
+	for (int i = 0; i < 3000 && !done; i++) {
+		pthread_mutex_lock(&sky_mu);
+		done = !background || complete == requested;
+		pthread_mutex_unlock(&sky_mu);
+		if (!done)
+			usleep(2000);
+	}
+}
 int main(int argc, char **argv)
 {
 #define OPT(k, d) opt(argc, argv, k, d)
@@ -148,8 +159,7 @@ int main(int argc, char **argv)
 		if (strcmp(OPT("panel", ""), "brightness"))
 			settings(!strcmp(OPT("panel", ""), "style") ? STYLE : GALLERY);
 	}
-	for (int i = 0; i < 3000 && complete != requested; i++) /* the painter runs in real time */
-		usleep(2000);
+	wait_painter();
 	run(lead);
 	if (!strcmp(OPT("panel", ""), "brightness")) {
 		open_brightness();
@@ -167,8 +177,7 @@ int main(int argc, char **argv)
 		run(step);
 		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b);
 		total += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
-		for (int k = 0; k < 3000 && complete != requested; k++)
-			usleep(2000);
+		wait_painter();
 	}
 	printf("%s %s: %.2f ms CPU per %d ms\n", face_defs[cur_face].id, cond, total / frames, step);
 	fflush(stdout);

@@ -46,7 +46,7 @@ static struct {
 	struct {
 		time_t t;
 		char cond[24];
-		int temp, pop, wind; /* user's unit, %, km/h */
+		int temp, pop, wind; /* user's unit, % or -1 when unknown, km/h */
 	} h[24];
 } wx_hours;
 static int temp_now, temp_hi, temp_lo;
@@ -110,10 +110,12 @@ static inline float ease_back(float x)
 /* ---- Pixels ------------------------------------------------------------------------------ */
 static void fx_mark(float left, float top, float right, float bottom) /* rounds outwards */
 {
-	if (right < 0 || bottom < 0)
-		return;
 	int x1 = LV_MAX((int)floorf(left), 0) / FX_T, y1 = LV_MAX((int)floorf(top), 0) / FX_T,
-	    x2 = LV_MIN((int)ceilf(right), PW - 1) / FX_T, y2 = LV_MIN((int)ceilf(bottom), PH - 1) / FX_T;
+	    x2 = LV_MIN((int)ceilf(right), PW - 1), y2 = LV_MIN((int)ceilf(bottom), PH - 1);
+	if (x2 < 0 || y2 < 0)
+		return;
+	x2 /= FX_T;
+	y2 /= FX_T;
 	for (int y = y1; y <= y2; y++)
 		for (int x = x1; x <= x2; x++)
 			fx_new[y][x] = 1;

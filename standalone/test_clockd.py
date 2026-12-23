@@ -575,7 +575,7 @@ class TestClock(unittest.TestCase):
         rows = Path(d.HOURLY_FILE).read_text().splitlines()
         self.assertEqual(len(rows), 24)
         # Midnight at UTC+1 is 23:00 UTC the day before.
-        self.assertEqual(rows[0], "1767222000|snowy|-2|0|9")
+        self.assertEqual(rows[0], "1767222000|snowy|-2|-1|9")
         self.assertEqual(rows[1], "1767225600|snowy|-2|55|9")
         # Without valid details the old ones go, each file on its own.
         d.publish_weather_details(now, {"time": ["nonsense"]}, None)

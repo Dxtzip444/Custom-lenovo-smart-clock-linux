@@ -494,9 +494,9 @@ def publish_weather_details(cur, hourly, utc_offset):
                 hourly["time"], hourly["weather_code"], hourly["is_day"], hourly["temperature_2m"],
                 hourly["precipitation_probability"], hourly["wind_speed_10m"]))[:24]:
             stamp = calendar.timegm(time.strptime(when, "%Y-%m-%dT%H:%M")) - int(utc_offset)
-            # epoch | condition | temp | chance of rain % | wind km/h
+            # epoch | condition | temp | chance of rain %, -1 when unknown | wind km/h
             rows.append(f"{stamp}|{wmo_to_cond(code, bool(is_day))[0]}|{round(float(temp))}"
-                        f"|{round(float(pop or 0))}|{round(float(wind))}")
+                        f"|{-1 if pop is None else round(float(pop))}|{round(float(wind))}")
         if not rows:
             raise ValueError("no hours")
         atomic_write(HOURLY_FILE, "\n".join(rows) + "\n")

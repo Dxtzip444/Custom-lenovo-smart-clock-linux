@@ -318,9 +318,27 @@ static void test_details(void) /* the hours and the wind are optional, and go st
 		n += snprintf(text + n, sizeof text - n, "%ld|cloudy|70|5|9\n", (long)(wall / 3600 + h) * 3600);
 	sky("cloudy", temps, "14|230|60|40\n", text);
 	assert(wx_now.ok && wx_hours.n == 24 && on_board("DRY FOR THE NEXT DAY"));
-	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|5|9\n", (long)wall, (long)wall + 7200);
+	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|5|9\n", (long)wall, (long)wall + 3600);
 	sky("cloudy", temps, "14|230|60|40\n", text);
-	assert(on_board("DRY FOR 3 HOURS") && !on_board("DAY"));
+	assert(on_board("DRY FOR 2 HOURS") && !on_board("DAY"));
+	/* Hours that are missing or unknown are not dry. */
+	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|5|9\n", (long)wall, (long)wall + 23 * 3600);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("DRY"));
+	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|-1|9\n%ld|cloudy|70|5|9\n", (long)wall,
+		 (long)wall + 3600, (long)wall + 7200);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("DRY"));
+	/* Without motion the board stands still, on the alarm if there is one. */
+	COPY(next_alarm_disp, "Wed 12:00 AM");
+	board_fill();
+	assert(!strcmp(board_msg[board_quiet], "72\xb0 ALARM WED 12:00 AM"));
+	COPY(temperature, "-40°");
+	board_fill();
+	assert(strstr(board_msg[board_quiet], "  ALARM WED 12:00 AM  "));
+	*next_alarm_disp = 0;
+	board_fill();
+	assert(!board_quiet && strstr(board_msg[0], "JUN"));
 	snprintf(text, sizeof text, "%ld|rainy|70|90|9\n%ld|cloudy|70|5|9\n", (long)wall - 3700, (long)wall - 100);
 	sky("cloudy", temps, "14|230|60|40\n", text);
 	assert(!on_board("RAIN") && !on_board("DRY"));
@@ -341,6 +359,8 @@ static void test_marks(void) /* a shape that ends between two rows of tiles mark
 	*below = 0xff000000;
 	fx_poly(shape, 4, 0xffffff, 1);
 	assert(*below != 0xff000000 && fx_new[2][104 / FX_T]);
+	fx_mark(0, -9, 9, -.2f);
+	assert(fx_new[0][0]);
 }
 static void test_no_memory(void)
 {
@@ -366,6 +386,8 @@ static void draw_faces(int part)
 	static const char *const skies[] = {"lightning-rainy", "snowy", "fog", "partlycloudy"};
 	assert(home_visible() && lv_obj_is_hidden(ring_panel));
 	weather_bg = motion = true;
+	for (int i = 0; i < 10; i++)
+		assert(nixie_tube(i) && glyph("Black", 288, '0' + i)->w); /* or there is no time to check */
 	for (int i = 0; i < 4; i++) {
 		if (part >= 0 && part != i)
 			continue;

@@ -58,6 +58,15 @@ $(OUT)/nixie/.ready: standalone/bake_nixie.c standalone/paint.h
 	$(OUT)/bake_nixie $(dir $@)
 	@touch $@
 
+# The artwork as it is on the clock, for the test and the preview: the fonts and the baked tubes.
+# Asked from the shell, as make's own path functions split a path that has spaces.
+ART_OUT = $(shell mkdir -p $(OUT)/art && cd $(OUT)/art && pwd)/
+$(OUT)/art/.ready: $(OUT)/nixie/.ready
+	@mkdir -p $(dir $@)
+	ln -sfn "$(CURDIR)/../../standalone/overlay/usr/local/share/clock/fonts" $(dir $@)fonts
+	ln -sfn ../nixie $(dir $@)nixie
+	@touch $@
+
 HOSTCC ?= cc
 .PHONY: standalone
 
@@ -67,12 +76,12 @@ test-standalone: touch-part-0 touch-part-1 touch-part-2 touch-part-3
 touch-part-%: $(OUT)/touch-test
 	$(AARCH64_RUNNER) $< $*
 
-$(OUT)/touch-test: $(OUT)/touch-test.o $(OUT)/liblvgl.a
+$(OUT)/touch-test: $(OUT)/touch-test.o $(OUT)/liblvgl.a | $(OUT)/art/.ready
 	$(CXX) -o $@ $^ $(LDFLAGS) -lpthread
 
 $(OUT)/touch-test.o: standalone/test_touch.c standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DART_DIR='"$(abspath ../../standalone/overlay/usr/local/share/clock)/"' -c -o $@ $<
+	$(CC) $(CFLAGS) -DART_DIR='"$(ART_OUT)"' -c -o $@ $<
 
 AARCH64_RUNNER ?= qemu-aarch64-static
 .PHONY: test-standalone
@@ -83,10 +92,10 @@ HOSTOUT ?= $(OUT)-host
 HOST_CFLAGS := -O2 -Wall -DLV_CONF_INCLUDE_SIMPLE -I. -I$(LVGL)
 HOST_OBJS := $(patsubst $(LVGL)/%.c,$(HOSTOUT)/lvgl/%.o,$(LVGL_SRCS)) \
 	     $(patsubst $(LVGL)/%.cpp,$(HOSTOUT)/lvgl/%.o,$(LVGL_CXX_SRCS))
-ART ?= $(abspath ../../standalone/overlay/usr/local/share/clock)/
+ART ?= $(ART_OUT)
 preview: $(HOSTOUT)/preview
 
-$(HOSTOUT)/preview: $(HOSTOUT)/preview.o $(HOSTOUT)/liblvgl.a
+$(HOSTOUT)/preview: $(HOSTOUT)/preview.o $(HOSTOUT)/liblvgl.a | $(OUT)/art/.ready
 	$(HOSTCXX) -o $@ $^ -lm -lpthread
 
 $(HOSTOUT)/preview.o: standalone/preview.c standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h

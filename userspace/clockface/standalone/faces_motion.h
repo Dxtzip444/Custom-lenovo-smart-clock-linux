@@ -195,8 +195,8 @@ static void modular_step(void)
 
 /* ---- Flip: a split-flap message board below the time -------------------------------------------- */
 #define BOARD 22
-static char board_msg[4][BOARD + 1];
-static int board_n;
+static char board_msg[5][BOARD + 1];
+static int board_n, board_quiet; /* how many take turns, and the one to show when nothing moves */
 static void board_add(const char *fmt, ...)
 {
 	char s[96];
@@ -216,18 +216,25 @@ static void board_add(const char *fmt, ...)
 static void board_fill(void)
 {
 	char day[32], hour[16];
-	board_n = 0;
+	board_n = board_quiet = 0;
 	strftime(day, sizeof day, "%a %e %b", &tm_now);
 	board_add(temp_ok ? "%s  %s %s" : "%s", day, temperature, kind_word(kind_of(w_cond)));
 	if (*next_alarm_disp)
 		board_add(*snooze_label ? "%s" : "Alarm %s", next_alarm_disp);
 	if (temp_ok)
 		board_add("High %d°   Low %d°", temp_hi, temp_lo);
-	time_t now = time(NULL);
+	time_t now = time(NULL), dry = now; /* no rain until then: every hour up to it is known */
 	int i = 0;
-	while (i < wx_hours.n && (wx_hours.h[i].pop < 40 || wx_hours.h[i].t + 3600 <= now))
-		i++;
-	int dry = wx_hours.n ? (wx_hours.h[wx_hours.n - 1].t + 3600 - now) / 3600 : 0; /* hours that are known */
+	for (; i < wx_hours.n; i++) {
+		time_t t = wx_hours.h[i].t;
+		if (t + 3600 <= now)
+			continue;
+		if (wx_hours.h[i].pop >= 40)
+			break;
+		if (wx_hours.h[i].pop >= 0 && t <= dry)
+			dry = t + 3600;
+	}
+	dry = (dry - now) / 3600;
 	if (i < wx_hours.n) {
 		struct tm h = *localtime(&wx_hours.h[i].t);
 		strftime(hour, sizeof hour, time_12h ? "%l %p" : "%H:00", &h);
@@ -239,7 +246,13 @@ static void board_fill(void)
 	} else if (dry > 21)
 		board_add("Dry for the next day");
 	else if (dry > 1)
-		board_add("Dry for %d hours", dry);
+		board_add("Dry for %d hours", (int)dry);
+	if (*next_alarm_disp) { /* the alarm must not wait for its turn then */
+		snprintf(day, sizeof day, "%s%s%s", temperature, *temperature ? " " : "", *snooze_label ? "" : "Alarm ");
+		bool fits = strlen(day) - (*temperature != 0) + strlen(next_alarm_disp) <= BOARD;
+		board_add("%s%s", fits ? day : *snooze_label ? "" : "Alarm ", next_alarm_disp);
+		board_quiet = --board_n;
+	}
 }
 static void flip_step(void)
 {
@@ -252,7 +265,7 @@ static void flip_step(void)
 		*o &= 1;
 	if (!board_n || !lv_obj_is_hidden(np_pill))
 		return;
-	const char *msg = board_msg[fx.still ? 0 : (int)(fx.t / 20) % board_n];
+	const char *msg = board_msg[fx.still ? board_quiet : (int)(fx.t / 20) % board_n];
 	if (fx.t < next - 1)
 		next = 0;
 	bool turn = fx.dt > 0 && fx.t >= next;
