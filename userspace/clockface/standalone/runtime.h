@@ -1,7 +1,7 @@
 /* Ringing has priority over every other surface, including a new Spotify track. */
 static int problem_index, problem_total, snoozes;
 static char problem[96], answer[4];
-static bool solving, answer_pending;
+static bool answer_pending;
 static lv_obj_t *entered, *feedback, *ring_clock;
 static uint32_t last_key;
 static void show_ring(void);
@@ -65,6 +65,7 @@ static void back_from_snooze(lv_event_t *e)
 	lv_obj_set_hidden(ring_panel, true);
 	open_alarm_list();
 }
+static bool ring_shows_face; /* how the alarm screen is built right now */
 static void show_ring(void)
 {
 	bool sleeping = !strcmp(alarm_state, "snoozed");
@@ -73,15 +74,32 @@ static void show_ring(void)
 	lv_obj_set_hidden(p, false);
 	lv_obj_move_foreground(p);
 	answer[0] = 0;
+	/* With a face that hears, the panel is only its buttons. The face behind it shows the time. */
+	bool live = ring_shows_face = ring_live();
+	lv_obj_set_style_bg_opa(p, live ? 0 : LV_OPA_COVER, 0);
+	int top = live ? 246 : 202, tall = 354 - top;
+	dirty = true;
 	if (!solving) {
-		ring_clock = text_at(p, font("Bold", 128), W_, walltime, LV_ALIGN_TOP_MID, 0, 4);
-		lv_obj_t *label = title(p, 32, 154, 736, alarm_ring_label, 28, AMB);
-		lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+		ring_clock = NULL;
+		if (live) {
+			lv_obj_t *tag = box(p, 0, 0, 0, 0, 0x101014, 19), *l = text_at(tag, semi(26), AMB, alarm_ring_label, LV_ALIGN_CENTER, 0, 0);
+			lv_obj_set_style_max_width(l, 640, 0);
+			lv_obj_set_height(l, lv_font_get_line_height(semi(26)));
+			lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+			lv_obj_set_size(tag, LV_SIZE_CONTENT, 38);
+			lv_obj_set_style_pad_hor(tag, 22, 0);
+			lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, 202);
+			lv_obj_set_hidden(tag, !*alarm_ring_label);
+		} else {
+			ring_clock = text_at(p, font("Bold", 128), W_, walltime, LV_ALIGN_TOP_MID, 0, 4);
+			lv_obj_t *label = title(p, 32, 154, 736, alarm_ring_label, 28, AMB);
+			lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+		}
 		if (sleeping) {
 			button(p, 24, 202, 752, 152, "Keep snoozing  ·  View alarms", CARD, W_,
 			       back_from_snooze, 0);
 		} else {
-			lv_obj_t *b = box(p, 24, 202, 752, 152, snoozes ? AMB : CARD, 42);
+			lv_obj_t *b = box(p, 24, top, 752, tall, snoozes ? AMB : CARD, 42);
 			if (snoozes)
 				bind_click(b, ring_action, 0);
 			text_at(b, font("Bold", 58), snoozes ? 0 : G_, snoozes ? "Snooze" : "Snooze used",
@@ -90,7 +108,7 @@ static void show_ring(void)
 				snoozes < 0 ? "9 minutes   ·   or press a top button"
 				: snoozes   ? "9 minutes   ·   1 left"
 					    : "Solve the challenge below",
-				LV_ALIGN_CENTER, 0, 42);
+				LV_ALIGN_CENTER, 0, live ? 32 : 42);
 		}
 		if (problem_total) {
 			char label[64];
@@ -102,6 +120,8 @@ static void show_ring(void)
 			lv_obj_set_size(slider, 642, 62);
 			lv_obj_set_pos(slider, 79, 384);
 			lv_obj_set_style_bg_color(slider, lv_color_hex(CARD2), 0);
+			if (live)
+				lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, 0);
 			lv_obj_set_style_bg_color(slider, lv_color_hex(W_), LV_PART_KNOB);
 			lv_obj_add_event_cb(slider, start_slide, LV_EVENT_PRESSED, NULL);
 			lv_obj_add_event_cb(slider, stop_slide, LV_EVENT_RELEASED, NULL);
@@ -441,6 +461,8 @@ static void tick_ui(lv_timer_t *timer)
 		home();
 	if (view == BRIGHTNESS && brightness_auto && !lv_slider_is_dragged(brightness_slider))
 		refresh_brightness(0);
+	if (!strcmp(alarm_state, "ringing") && !solving && ring_shows_face != ring_live())
+		show_ring(); /* started before the settings were read, or the phone changed the face */
 	if (file_changed(UI_ALARMS_FILE, &alarms) && view == ALARMS)
 		open_alarm_list();
 	time_t now = time(NULL);

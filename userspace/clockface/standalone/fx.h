@@ -34,6 +34,7 @@ static struct {
 	float day;	     /* 0 sunrise .. 1 sunset, or 0 sunset .. 1 sunrise in the dark */
 	float wind;	     /* km/h, plausible default when unknown */
 	float celsius;	     /* 18 when unknown */
+	bool ring;	     /* the alarm is ringing: the time belongs above y = 200, buttons cover the rest */
 	bool still;
 } fx;
 /* The daemon's richer weather. n == 0 / ok == false when it has not been written yet. */
@@ -447,7 +448,7 @@ struct glyph {
 };
 static const struct glyph *glyph(const char *font, int size, int ch)
 {
-	static struct glyph cache[256];
+	static struct glyph cache[768]; /* every size a face uses, for ten digits, and again while an alarm rings */
 	static int n;
 	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 	static const struct glyph none;
@@ -461,7 +462,7 @@ static const struct glyph *glyph(const char *font, int size, int ch)
 	size_t len = 0;
 	const void *bytes = font_bytes(font, &len);
 	stbtt_fontinfo info;
-	if (n < 256 && bytes && stbtt_InitFont(&info, bytes, 0)) {
+	if (n < 768 && bytes && stbtt_InitFont(&info, bytes, 0)) {
 		struct glyph *g = &cache[n++];
 		float s = stbtt_ScaleForMappingEmToPixels(&info, size);
 		int adv, lsb;
@@ -606,6 +607,12 @@ static void fx_layer_end(void)
 			if (fx_fixed[y / FX_T][x / FX_T])
 				memcpy(&wx_comp[y * PW + x], &wx_work[y * PW + x], FX_T * 4);
 	fx_hold_fixed();
+}
+/* When fx_layer() says the layer is still good: draw over whole rows y0..y1 of it, opaquely, then call this. */
+static void fx_layer_rows(int y0, int y1)
+{
+	memcpy(&wx_comp[y0 * PW], &wx_work[y0 * PW], (y1 - y0 + 1) * PW * 4);
+	memset(fx_held[y0 / FX_T], 1, (y1 / FX_T - y0 / FX_T + 1) * FX_TW);
 }
 static void fx_solid(int x, int y, int n, const uint8_t *m) /* one row of a mask */
 {

@@ -1,6 +1,9 @@
 /*
  * Render a face to image files, with the real LVGL, particle and framebuffer code.
  *   preview OUT_DIR [face=pulse] [cond=rainy] [temp=72] [time=10:47:57] [frames=60] [step=66] ...
+ *   preview OUT_DIR face=carrier sound=/path/song.wav [from=3.5] [media=playing]    what the speaker plays
+ *   preview OUT_DIR face=carrier sound=/path/chime.wav ring=1                       the alarm screen
+ * A sound is 48 kHz 16 bit stereo WAV and starts with the first image. Nothing is ever played.
  * Writes OUT_DIR/0000.ppm ... and prints the CPU time per frame. See tools/preview_faces.py.
  */
 #define _GNU_SOURCE
@@ -25,6 +28,7 @@ static uint32_t tick_ms(void)
 	return sim_ms;
 }
 #define FX_CLOCK
+#define SOUND_SOURCE
 #define time(x) sim_time(x)
 #define HEADLESS_TEST
 #define RUNTIME_DIR "./"
@@ -36,6 +40,38 @@ static char *http_sync_req(const char *method, const char *path, const char *bod
 }
 #include "main.c"
 #undef main
+static int16_t *song;
+static long long song_frames;
+static double song_from;
+static int snd_tap(int16_t *out, long long *next, long long *now) /* the speaker, on simulated time */
+{
+	long long hw = (sim_now - song_from) * SN_RATE, end = hw + SN_LOOK, from = *next < hw || *next > end ? hw : *next;
+	if (!song || hw < 0 || hw >= song_frames)
+		return -1;
+	for (long long i = from; i < end; i++)
+		for (int k = 0; k < 2; k++)
+			out[(i - from) * 2 + k] = i < song_frames ? song[i * 2 + k] : 0;
+	*now = hw;
+	*next = end;
+	return end - from;
+}
+static void load_song(const char *path)
+{
+	size_t n = 0;
+	char *wav = read_file(path, &n);
+	for (size_t i = 12; wav && i + 8 < n;) {
+		uint32_t len;
+		memcpy(&len, wav + i + 4, 4);
+		if (!memcmp(wav + i, "data", 4)) {
+			song = (int16_t *)(wav + i + 8);
+			song_frames = LV_MIN(len, n - i - 8) / 4;
+			return;
+		}
+		i += 8 + len;
+	}
+	fprintf(stderr, "no sound in %s\n", path);
+	exit(1);
+}
 
 static void put(const char *name, const char *fmt, ...)
 {
@@ -120,9 +156,14 @@ int main(int argc, char **argv)
 	fclose(f);
 	put("sun", "%ld|%ld|05:40|20:50\n", (long)midnight + 20400, (long)midnight + 75000);
 	put(FORECAST_FILE, "partlycloudy|Today|79|61\nrainy|Wed|74|60\nsunny|Thu|81|62\nsnowy|Fri|30|20\ncloudy|Sat|70|58\n");
-	put(ALARM_FILE, "state=idle\n");
+	if (*OPT("sound", ""))
+		load_song(OPT("sound", ""));
+	song_from = sim_now + lead / 1000. - atof(OPT("from", "0"));
+	bool ring = atoi(OPT("ring", "0"));
+	put(ALARM_FILE, ring ? "state=ringing\noccurrence=x\nlabel=Morning\nmath_total=%s\nsnoozes_left=%s\n" : "state=idle\n",
+	    OPT("math", "0"), OPT("snoozes", "-1"));
 	put(ALARM_NEXT_FILE, "%s", OPT("alarm", "Wed 07:00\n"));
-	put(MEDIA_FILE, "state=%s\ntitle=Midnight City\nartist=M83\n", OPT("media", "idle"));
+	put(MEDIA_FILE, "state=%s\ntitle=%s\nartist=%s\n", OPT("media", "idle"), OPT("title", "Midnight City"), OPT("artist", "M83"));
 	put(VOLUME_FILE, "50\n");
 	put("lux", "200\n");
 	put(UI_ALARMS_FILE, "1|1|7|0|Weekdays|sound|chime.wav|1|chime.wav||Morning|off|65|30\n");

@@ -17,6 +17,7 @@ enum { CLOUDS = 10, HORIZON, ORBIT, OWN_SKY = 100 /* + face_id */ };
  *   step    one animation frame, see fx.h
  *   ms      wanted frame period, raised automatically when the CPU is too slow
  *   scene   also run the shared snow/rain/star particles over the art
+ *   hears   follows what the speaker plays (sound.h), and keeps going behind the buttons of a ringing alarm
  */
 struct face_op {
 	void (*paint)(uint32_t *out, const struct sky_job *j);
@@ -24,7 +25,7 @@ struct face_op {
 	void (*layout)(void);
 	void (*step)(void);
 	int ms;
-	bool scene;
+	bool scene, hears;
 };
 static const struct face_op face_ops[N_FACES];
 static pthread_mutex_t sky_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -36,7 +37,13 @@ static time_t sunrise, sunset;
 static lv_obj_t *background, *anim_icon;
 static bool animate_clock(void)
 {
-	return motion && !night;
+	return motion && (!night || ring_live());
+}
+/* A face that hears stays on screen while the alarm rings, so that it can move with the alarm. */
+static bool ring_live(void)
+{
+	return motion && face_ops[cur_face].hears && !strcmp(alarm_state, "ringing") && !solving && ring_panel &&
+	       !lv_obj_is_hidden(ring_panel);
 }
 static void *paint_sky(void *unused)
 {
@@ -122,6 +129,7 @@ static void fx_facts(time_t now)
 	fx.celsius = clampf(!temp_ok ? 18 : *temp_unit == 'F' ? (temp_now - 32) / 1.8f : temp_now, -70, 70);
 	fx.wind = wx_now.ok ? wx_now.wind : fx.kind == WK_WIND || fx.kind == WK_STORM ? 34 : 9;
 	fx.still = !animate_clock();
+	fx.ring = ring_live();
 }
 static void backdrop(void)
 {
@@ -213,6 +221,13 @@ static void fx_draw(void)
 }
 static void fx_frame(float dt)
 {
+	static bool listening;
+	bool hears = fx_live && face_ops[cur_face].hears && !fx.still;
+	if (hears && dt > 0)
+		snd_tick(dt, !strcmp(alarm_state, "ringing"));
+	else if (listening && !hears)
+		snd_off();
+	listening = hears;
 	if (fx_live) {
 		bool over = !lv_obj_is_hidden(toast_box) || !lv_obj_is_hidden(vol_panel) || !lv_obj_is_hidden(np_pill);
 		fx_front_end = over ? 364 : PH;
@@ -233,7 +248,7 @@ static void fx_redraw(void)
 }
 static void step_scene(lv_timer_t *timer)
 {
-	if (!home_visible())
+	if (!home_visible() && !ring_live())
 		return;
 	pthread_mutex_lock(&sky_mu);
 	if (background && complete == requested && shown != complete) {
@@ -243,7 +258,7 @@ static void step_scene(lv_timer_t *timer)
 	}
 	pthread_mutex_unlock(&sky_mu);
 	bool moving = fx_live && !fx.still;
-	if (night || (!moving && (!wx_scene || shown != requested)))
+	if ((night && !ring_live()) || (!moving && (!wx_scene || shown != requested)))
 		return;
 	static uint32_t last, window;
 	static double cpu;
@@ -514,16 +529,23 @@ static void nixie(int i, int d, bool animate)
 #include "faces_story.h"
 #include "faces_motion.h"
 #include "faces_astra.h"
+#include "faces_sound.h"
+#include "faces_stage.h"
+#include "faces_meter.h"
+#include "faces_glitch.h"
 static void render_face(void)
 {
 	static char old[6];
 	static int previous = -1;
-	bool changing = previous == cur_face && animate_clock() && home_visible();
+	static bool rang;
+	bool changing = previous == cur_face && animate_clock() && (home_visible() || ring_live());
 	if (previous != cur_face) {
 		fx_entered = fx_clock();
 		fx_changed = 0;
-		fx_key_size = 0; /* the still layer was another face's */
 	}
+	if (previous != cur_face || rang != ring_live())
+		fx_key_size = 0; /* the still layer was another face's, or somewhere else */
+	rang = ring_live();
 	lv_obj_clean(face);
 	foot = mod_sp_lbl = anim_icon = NULL;
 	backdrop();
@@ -542,7 +564,8 @@ static void render_face(void)
 	rolling = changing;
 	strftime(date, sizeof date, "%A, %B %e", &tm_now);
 	if (face_ops[cur_face].layout) {
-		face_ops[cur_face].layout();
+		if (!fx.ring)
+			face_ops[cur_face].layout();
 		previous = cur_face;
 		COPY(old, four);
 		return;
@@ -690,4 +713,20 @@ static const struct face_op face_ops[N_FACES] = {
     [FACE_BLOOM] = {as_bloom_paint, 0, as_bloom_layout, as_bloom_step, 33},
     [FACE_SIGNAL] = {as_signal_paint, 0, as_signal_layout, as_signal_step, 33},
     [FACE_KINDLING] = {as_kindling_paint, 0, as_kindling_layout, as_kindling_step, 33},
+    [FACE_SCOPE] = {scope_paint, 0, scope_layout, scope_step, 33, .hears = true},
+    [FACE_GROOVE] = {groove_paint, 0, groove_layout, groove_step, 40, .hears = true},
+    [FACE_SAND] = {sand_paint, 0, sand_layout, sand_step, 33, .hears = true},
+    [FACE_FERRO] = {ferro_paint, 0, ferro_layout, ferro_step, 40, .hears = true},
+    [FACE_KNIT] = {knit_paint, 0, knit_layout, knit_step, 40, .hears = true},
+    [FACE_VANES] = {vanes_paint, 0, vanes_layout, vanes_step, 40, .hears = true},
+    [FACE_MURMUR] = {murmur_paint, 900, murmur_layout, murmur_step, 33, true, .hears = true},
+    [FACE_CARRIER] = {carrier_paint, 0, carrier_layout, carrier_step, 33, .hears = true},
+    [FACE_ECHO] = {echo_paint, 0, echo_layout, echo_step, 33, .hears = true},
+    [FACE_AURORA] = {aurora_paint, 0, aurora_layout, aurora_step, 33, .hears = true},
+    [FACE_RISO] = {riso_paint, 0, riso_layout, riso_step, 40, .hears = true},
+    [FACE_PHASE] = {phase_paint, 0, phase_layout, phase_step, 33, .hears = true},
+    [FACE_MOSH] = {glitch_paint, 0, mosh_layout, mosh_step, 33, .hears = true},
+    [FACE_SMEAR] = {glitch_paint, 0, smear_layout, smear_step, 33, .hears = true},
+    [FACE_LOOP] = {glitch_paint, 0, loop_layout, loop_step, 33, .hears = true},
+    [FACE_TRACER] = {glitch_paint, 0, tracer_layout, tracer_step, 33, .hears = true},
 };

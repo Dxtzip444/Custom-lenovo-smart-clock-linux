@@ -147,7 +147,7 @@ class TestClock(unittest.TestCase):
         for face in d.VALID_FACES:
             self.request("settings", {"face": face, "clock_anim": False})
             self.assertIn("face=" + face + "\n", Path(d.UI_SETTINGS_FILE).read_text())
-        self.assertEqual(len(d.VALID_FACES), 23)
+        self.assertEqual(len(d.VALID_FACES), 39)
         self.assertIn("|easy|35|30", Path(d.UI_ALARMS_FILE).read_text())
         d.load_config()
         self.assertTrue(d.config["alarms"][0]["enabled"])
