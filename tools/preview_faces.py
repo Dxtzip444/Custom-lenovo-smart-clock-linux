@@ -7,6 +7,7 @@
 
 PREVIEW is the command that runs the binary from `make -C userspace/clockface preview`. On a Mac with an
 OrbStack build machine: PREVIEW="orb -m clockbuild -u root /root/build/preview-out/preview"
+A face that hears music is shown playing with: sound=/path/song.wav from=12 lead=12400 media=playing
 Options of a shot are listed in userspace/clockface/standalone/preview.c.
 """
 import os
@@ -39,6 +40,10 @@ THUMB_SHOTS = {
     "bloom": "time=08:26:35 cond=sunny",
     "signal": "time=21:48:36 cond=lightning-rainy",
     "kindling": "time=22:36:42 cond=snowy temp=28",
+    "aurora": "time=22:08:36 cond=clear-night",
+    "murmur": "time=19:58:20 cond=partlycloudy",
+    "carrier": "cond=windy",
+    "scope": "time=21:48:36 cond=clear-night",
 }
 
 

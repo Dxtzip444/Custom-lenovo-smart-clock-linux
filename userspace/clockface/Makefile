@@ -87,6 +87,13 @@ $(OUT)/touch-test.o: standalone/test_touch.c standalone/main.c ../brightness.h $
 AARCH64_RUNNER ?= qemu-aarch64-static
 .PHONY: test-standalone
 
+# Check what the listening faces measure. Needs nothing but a C compiler.
+test-sound: standalone/test_sound.c standalone/sound.h standalone/paint.h
+	@mkdir -p $(OUT)
+	$(HOSTCC) -O2 -Wall -o $(OUT)/test_sound $< -lm
+	$(OUT)/test_sound
+.PHONY: test-sound
+
 # Render any face to images on the build host, no clock needed. See tools/preview_faces.py.
 #   make LVGL=... HOSTOUT=... preview
 HOSTOUT ?= $(OUT)-host

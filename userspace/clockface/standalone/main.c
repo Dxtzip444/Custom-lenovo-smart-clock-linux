@@ -87,6 +87,22 @@ enum face_id {
 	FACE_BLOOM,
 	FACE_SIGNAL,
 	FACE_KINDLING,
+	FACE_SCOPE,
+	FACE_GROOVE,
+	FACE_SAND,
+	FACE_FERRO,
+	FACE_KNIT,
+	FACE_VANES,
+	FACE_MURMUR,
+	FACE_CARRIER,
+	FACE_ECHO,
+	FACE_AURORA,
+	FACE_RISO,
+	FACE_PHASE,
+	FACE_MOSH,
+	FACE_SMEAR,
+	FACE_LOOP,
+	FACE_TRACER,
 	N_FACES
 };
 static const struct {
@@ -115,13 +131,33 @@ static const struct {
     {"bloom", "Bloom", "Bloom"},
     {"signal", "Signal", "Signal"},
     {"kindling", "Kindling", "Kindling"},
+    {"scope", "Scope", "Scope"},
+    {"groove", "Groove", "Groove"},
+    {"sand", "Sand Plate", "Sand"},
+    {"ferro", "Ferrofluid", "Ferro"},
+    {"knit", "Knit", "Knit"},
+    {"vanes", "Vanes", "Vanes"},
+    {"murmur", "Murmuration", "Murmur"},
+    {"carrier", "Carrier", "Carrier"},
+    {"echo", "Echo", "Echo"},
+    {"aurora", "Aurora", "Aurora"},
+    {"riso", "Riso Print", "Riso"},
+    {"phase", "Phase", "Phase"},
+    {"mosh", "Mosh", "Mosh"},
+    {"smear", "Smear", "Smear"},
+    {"loop", "Loop", "Loop"},
+    {"tracer", "Tracer", "Tracer"},
 };
 /* gallery order, on the clock. web_ui.html keeps the same order */
 static const uint8_t gallery_order[N_FACES] = {
-    FACE_HALO,	FACE_SHADOW,	   FACE_SIGNAL,	       FACE_SWARM,	  FACE_KOI,	FACE_TANK,
-    FACE_PULSE, FACE_KINDLING,	   FACE_AIRMAIL,       FACE_BLOOM,	  FACE_TOWN,
-    FACE_FLIP,	FACE_HORIZON,	   FACE_ORBIT,	       FACE_WORDS,	  FACE_NIXIE,	FACE_STANDBY_BOLD,
-    FACE_FLOAT, FACE_NUMERALS_DUO, FACE_WATCH_MODULAR, FACE_WATCH_ANALOG, FACE_CLASSIC, FACE_STANDBY_NIGHT,
+    FACE_CARRIER, FACE_ECHO, FACE_AURORA, FACE_RISO, FACE_PHASE,
+    FACE_MOSH, FACE_SMEAR, FACE_LOOP, FACE_TRACER, FACE_SCOPE,
+    FACE_FERRO, FACE_GROOVE, FACE_SAND, FACE_KNIT, FACE_VANES,
+    FACE_MURMUR, FACE_HALO, FACE_SHADOW, FACE_SIGNAL, FACE_SWARM,
+    FACE_KOI, FACE_TANK, FACE_PULSE, FACE_KINDLING, FACE_AIRMAIL,
+    FACE_BLOOM, FACE_TOWN, FACE_FLIP, FACE_HORIZON, FACE_ORBIT,
+    FACE_WORDS, FACE_NIXIE, FACE_STANDBY_BOLD, FACE_FLOAT, FACE_NUMERALS_DUO,
+    FACE_WATCH_MODULAR, FACE_WATCH_ANALOG, FACE_CLASSIC, FACE_STANDBY_NIGHT,
 };
 
 static const struct {
@@ -252,6 +288,7 @@ static char alarm_ring_label[64] = "";
 #define ART_DIR "/usr/local/share/clock/"
 #endif
 #include "wx_engine.h"
+#include "sound.h"
 #include "fx.h"
 #include "wx_scenes.h"
 #include "faces_wild.h"
@@ -263,7 +300,8 @@ static char alarm_ring_label[64] = "";
 #define CARD2 0x2c2c2e
 #define RED 0xff453a
 static bool night_auto = true, night_manual, night, dark, california, motion = true, weather_bg = true;
-static bool home_visible(void);
+static bool home_visible(void), ring_live(void), animate_clock(void);
+static bool dirty, solving;
 static void home(void), render_face(void), open_spotify(int picker), open_alarm_list(void);
 static lv_obj_t *face, *page, *ring_panel, *mod_sp_lbl, *foot;
 static char walltime[32], today[64], temperature[24], hi_lo[48];
@@ -561,7 +599,7 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 	 * moves, step_scene() draws that frame anyway: an extra one per tick of the weather icon would
 	 * double the work and make the motion uneven.
 	 */
-	bool hold = fx_live && home_visible(), soon = hold && motion && !night;
+	bool hold = fx_live && (home_visible() || ring_live()), soon = hold && animate_clock();
 	if (hold) {
 		for (int y = a->y1 / FX_T; y <= a->y2 / FX_T; y++)
 			memset(&fx_held[y][a->x1 / FX_T], 1, a->x2 / FX_T - a->x1 / FX_T + 1);
@@ -1189,6 +1227,9 @@ static void poll_media_cb(lv_timer_t *t)
 	(void)t;
 
 	if (file_changed(MEDIA_FILE, &last) && (f = fopen(MEDIA_FILE, "r"))) {
+		char state[sizeof media.state], song[sizeof media.title];
+		COPY(state, media.state);
+		COPY(song, media.title);
 		media.state[0] = media.title[0] = media.artist[0] = media.album[0] = media.cover[0] = 0;
 		media.duration = 0;
 		while (fgets(line, sizeof(line), f)) {
@@ -1214,6 +1255,9 @@ static void poll_media_cb(lv_timer_t *t)
 				media.position_at = atol(v);
 		}
 		fclose(f);
+		/* these faces show the song where the weather was */
+		if (face_ops[cur_face].hears && (strcmp(state, media.state) || strcmp(song, media.title)))
+			dirty = true;
 
 		set_text_if(np_title, media.title);
 		set_text_if(np_artist, media.artist);

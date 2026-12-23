@@ -12,6 +12,7 @@ Open **Settings → System → Privacy & security**.
 - **Paired phones** lists browser names and short IDs. Tap **Unpair** to revoke a browser. A phone can also revoke its own session. Each pairing uses a fresh credential. The clock stores a digest and enforces 30-day expiry. Up to 12 sessions are allowed. Existing HTTP cookies are invalid after upgrade.
 - The six-digit **phone pairing code** in System changes every five minutes and after pairing. It is independent of the Developer Mode PIN. Never enter the Developer Mode PIN into a browser.
 - Forecasts stay off until you select a city on the phone, including after migration. Searches and coordinates rounded to two decimal places go to Open-Meteo. Use **Turn weather off** to stop refreshes. The microphone ADC is skipped at boot and the service account has no capture device permissions. Keep the hardware switch off.
+- Faces that move with music read the sound on its way **to the speaker**, a few milliseconds at a time and read-only, from the buffer all players share. The samples stay in the display process and are overwritten within seconds. Nothing is stored or sent, and no microphone is opened.
 
 ## Before upgrading
 

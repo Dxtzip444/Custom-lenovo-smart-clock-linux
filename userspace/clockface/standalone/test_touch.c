@@ -29,6 +29,7 @@ static time_t test_time(time_t *t)
 	return (time_t)wall;
 }
 #define FX_CLOCK
+#define SOUND_SOURCE
 #define time(x) test_time(x)
 static bool no_memory;
 static void *test_malloc(size_t n)
@@ -36,7 +37,7 @@ static void *test_malloc(size_t n)
 	return no_memory ? NULL : malloc(n);
 }
 #define malloc(n) test_malloc(n)
-static atomic_int stop_requests;
+static atomic_int stop_requests, snooze_requests;
 static atomic_bool reject_answer;
 static atomic_int play_requests, joins;
 static char *http_sync_req(const char *method, const char *path, const char *body)
@@ -65,6 +66,8 @@ static char *http_sync_req(const char *method, const char *path, const char *bod
 		return strdup(reject_answer ? "{\"ok\": false}" : "{\"ok\": true, \"correct\": false}");
 	if (body && strstr(body, "\"stop\""))
 		stop_requests++;
+	if (body && strstr(body, "\"snooze\""))
+		snooze_requests++;
 	if (!strcmp(method, "GET"))
 		return strdup("DISCONNECTED\n");
 	return strdup("{\"ok\": true}");
@@ -72,6 +75,24 @@ static char *http_sync_req(const char *method, const char *path, const char *bod
 #include "main.c"
 #undef main
 
+/* The speaker: silent, or a drum over a chord, a little different left and right */
+static bool playing;
+static int snd_tap(int16_t *out, long long *next, long long *now)
+{
+	long long hw = fmod(wall, 100000) * SN_RATE, end = hw + SN_LOOK, from = *next < hw || *next > end ? hw : *next;
+	if (!playing)
+		return -1;
+	for (long long i = from; i < end; i++) {
+		double t = i % 24000 / 48000., kick = 9000 * sin(345 * t) * exp(-14 * t), chord = 0;
+		for (int k = 0; k < 4; k++)
+			chord += 2500 * sin(i * (.02881 + .0091 * k)) * exp(-3 * t);
+		out[(i - from) * 2] = kick + chord;
+		out[(i - from) * 2 + 1] = kick + chord * .4;
+	}
+	*now = hw;
+	*next = end;
+	return end - from;
+}
 static lv_indev_data_t pointer;
 static void advance(unsigned ms)
 {
@@ -477,6 +498,81 @@ static void draw_faces(int part)
 	unlink(RUNTIME_DIR "wx_now");
 	unlink(WEATHER_FILE);
 }
+static uint32_t pixel(int x, int y) /* what the panel shows there. Its red and blue are swapped */
+{
+	uint32_t c = ((uint32_t *)fb)[x * PH + PH - 1 - y];
+	return (c & 255) << 16 | (c & 0xff00) | (c >> 16 & 255);
+}
+static uint32_t top_of_screen(void)
+{
+	uint32_t h = 0;
+	for (int x = 0; x < PW; x++)
+		for (int y = 0; y < 196; y++)
+			h = h * 31 + pixel(x, y);
+	return h;
+}
+static void expect(atomic_int *requests, int n)
+{
+	for (int tries = 0; *requests != n && tries < 1000; tries++)
+		usleep(1000);
+	assert(*requests == n);
+}
+/* Faces that hear: with music, then behind the buttons of a ringing alarm, over a change of the minute. */
+static void listen_to_faces(void)
+{
+	int heard = 0;
+	playing = true;
+	for (int f = 0; f < N_FACES; f++) {
+		if (!face_ops[f].hears)
+			continue;
+		heard++;
+		cur_face = f;
+		dirty = true;
+		advance(900);
+		assert(snd.on && !snd.alarm && snd.live > .9f && snd.beats);
+	}
+	assert(heard == 16);
+	for (int f = 0; f < N_FACES; f++) { /* the face can change while the alarm rings */
+		bool hears = face_ops[f].hears;
+		cur_face = f;
+		if (!f)
+			fixture(ALARM_FILE, "state=ringing\noccurrence=a\nlabel=Morning\nmath_total=0\nsnoozes_left=-1\n");
+		wall = ceil(wall / 60) * 60 + 59.5;
+		advance(500);
+		assert(ring_live() == hears && ring_shows_face == hears && !home_visible());
+		assert(pixel(100, 300) == AMB && pixel(700, 300) == AMB && pixel(690, 416) == (hears ? CARD2 : pixel(690, 416)));
+		uint32_t before = top_of_screen();
+		advance(300);
+		assert((before != top_of_screen()) == hears || !hears);
+		assert(!hears || snd.alarm);
+	}
+	cur_face = FACE_PHASE;
+	advance(300);
+	int snoozed = snooze_requests, stopped = stop_requests;
+	tap(400, 300, HOME);
+	expect(&snooze_requests, snoozed + 1);
+	press(83, 416, 100);
+	press(381, 416, 100);
+	press(710, 416, 100);
+	release();
+	expect(&stop_requests, stopped + 1);
+	/* the keypad is a screen of its own */
+	fixture(ALARM_FILE, "state=ringing\noccurrence=a\nlabel=Morning\nmath_idx=0\nmath_total=2\nmath_q=9 × 7 + 14\nsnoozes_left=1\n");
+	advance(300);
+	assert(ring_live());
+	tap(560, 416, HOME);
+	assert(solving && !ring_live() && pixel(4, 4) == pixel(796, 476));
+	/* motion off, or silence: the old screen, and nothing keeps listening */
+	fixture(ALARM_FILE, "state=ringing\noccurrence=b\nlabel=Morning\nmath_total=0\nsnoozes_left=-1\n");
+	motion = false;
+	advance(400);
+	assert(!solving && !ring_live() && !ring_shows_face && ring_clock);
+	motion = true;
+	fixture(ALARM_FILE, "state=idle\n");
+	playing = false;
+	advance(4000);
+	assert(home_visible() && !snd.on && snd.live < .01f);
+}
 /* Without arguments everything. With 0 to 3 a quarter of the face checks, to run them side by side. */
 int main(int argc, char **argv)
 {
@@ -649,12 +745,14 @@ int main(int argc, char **argv)
 	home();
 	advance(120);
 	draw_faces(argc > 1 ? atoi(argv[1]) : -1);
+	if (argc < 2 || atoi(argv[1]) == 3)
+		listen_to_faces();
 	unlink(ALARM_FILE);
 	unlink(UI_SETTINGS_FILE);
 	unlink(UI_ALARMS_FILE);
 	unlink(UI_SOUNDS_FILE);
 	unlink(FORECAST_FILE);
 	assert(!chdir("/") && !rmdir(dir));
-	puts("Touch navigation, Wi-Fi, brightness and forecast swipes, editor, math keypad and all faces passed");
+	puts("Touch navigation, Wi-Fi, brightness and forecast swipes, editor, math keypad, all faces, music and live alarm screens passed");
 	return 0;
 }

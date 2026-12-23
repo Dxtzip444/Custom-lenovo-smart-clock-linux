@@ -82,6 +82,8 @@ VALID_FACES = {
     "standby_bold", "float", "standby_night", "classic", "watch_modular",
     "numerals_duo", "watch_analog", "flip", "horizon", "orbit", "words", "nixie",
     "halo", "shadow", "signal", "swarm", "koi", "tank", "pulse", "kindling", "airmail", "bloom", "town",
+    "carrier", "echo", "aurora", "riso", "phase", "mosh", "smear", "loop", "tracer",
+    "scope", "ferro", "groove", "sand", "knit", "vanes", "murmur",
 }
 VALID_MATH = {"off", "easy", "medium", "hard"}
 VALID_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus"}
