@@ -224,17 +224,18 @@ static void board_fill(void)
 	if (temp_ok)
 		board_add("High %d°   Low %d°", temp_hi, temp_lo);
 	time_t now = time(NULL), dry = now; /* no rain until then: every hour up to it is known */
-	int i = 0;
+	int i = 0, known = 0;
 	for (; i < wx_hours.n; i++) {
 		time_t t = wx_hours.h[i].t;
 		if (t + 3600 <= now)
 			continue;
 		if (wx_hours.h[i].pop >= 40)
 			break;
-		if (wx_hours.h[i].pop >= 0 && t <= dry)
+		if (wx_hours.h[i].pop >= 0 && t <= dry) {
 			dry = t + 3600;
+			known++;
+		}
 	}
-	bool whole = wx_hours.n == 24 && dry == wx_hours.h[23].t + 3600;
 	dry = (dry - now) / 3600;
 	if (i < wx_hours.n) {
 		struct tm h = *localtime(&wx_hours.h[i].t);
@@ -244,7 +245,7 @@ static void board_fill(void)
 			board_add("%s around %s", what, hour + (*hour == ' '));
 		else
 			board_add("%s likely now", what);
-	} else if (whole)
+	} else if (known == 24)
 		board_add("Dry for the next day");
 	else if (dry > 1)
 		board_add("Dry for %d hours", (int)dry);

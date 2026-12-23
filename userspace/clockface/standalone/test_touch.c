@@ -334,6 +334,11 @@ static void test_details(void) /* the hours and the wind are optional, and go st
 		n += snprintf(text + n, sizeof text - n, "%ld|cloudy|70|%d|9\n", (long)wall + h * 3600, h == 22 ? -1 : 5);
 	sky("cloudy", temps, "14|230|60|40\n", text);
 	assert(on_board("DRY FOR 22 HOURS") || on_board("DRY FOR 21 HOURS"));
+	n = 0;
+	for (int h = 0; h < 24; h++) /* fetched before the hour changed */
+		n += snprintf(text + n, sizeof text - n, "%ld|cloudy|70|%d|9\n", (long)(wall / 3600 - 1 + h) * 3600, h ? 5 : -1);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("DAY") && on_board("DRY FOR 2"));
 	/* Without motion the board stands still, on the alarm if there is one. */
 	COPY(next_alarm_disp, "Wed 12:00 AM");
 	board_fill();

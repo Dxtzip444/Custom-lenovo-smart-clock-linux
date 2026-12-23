@@ -61,7 +61,7 @@ $(OUT)/nixie/.ready: standalone/bake_nixie.c standalone/paint.h
 # The artwork as it is on the clock, for the test and the preview: the fonts, the gallery's pictures and the baked tubes.
 # Asked from the shell, as make's own path functions split a path that has spaces.
 ART_OUT = $(shell mkdir -p $(OUT)/art && cd $(OUT)/art && pwd)/
-$(OUT)/art/.ready: $(OUT)/nixie/.ready
+$(OUT)/art/.ready: $(OUT)/nixie/.ready Makefile
 	@mkdir -p $(dir $@)
 	for d in fonts thumbs; do \
 		ln -sfn "$(CURDIR)/../../standalone/overlay/usr/local/share/clock/$$d" $(dir $@)$$d; done
