@@ -234,6 +234,7 @@ static void board_fill(void)
 		if (wx_hours.h[i].pop >= 0 && t <= dry)
 			dry = t + 3600;
 	}
+	bool whole = wx_hours.n == 24 && dry == wx_hours.h[23].t + 3600;
 	dry = (dry - now) / 3600;
 	if (i < wx_hours.n) {
 		struct tm h = *localtime(&wx_hours.h[i].t);
@@ -243,7 +244,7 @@ static void board_fill(void)
 			board_add("%s around %s", what, hour + (*hour == ' '));
 		else
 			board_add("%s likely now", what);
-	} else if (dry > 21)
+	} else if (whole)
 		board_add("Dry for the next day");
 	else if (dry > 1)
 		board_add("Dry for %d hours", (int)dry);

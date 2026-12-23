@@ -483,7 +483,7 @@ static void as_signal_layout(void)
 		as_readings[i][0] = 0;
 		as_pop[i] = 0;
 		for (int k = 0; fx.kind && k < wx_hours.n; k++) {
-			if (wx_hours.h[k].t <= now + i * 3600 || wx_hours.h[k].t > now + (i + 1) * 3600)
+			if (wx_hours.h[k].pop < 0 || wx_hours.h[k].t <= now + i * 3600 || wx_hours.h[k].t > now + (i + 1) * 3600)
 				continue;
 			as_pop[i] = clampf(wx_hours.h[k].pop, 0, 100);
 			snprintf(as_readings[i], 28, "+%dh  %d%%", i + 1, as_pop[i]);
