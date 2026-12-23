@@ -153,7 +153,7 @@ static void screen(enum view v)
 	cancel_page_request();
 	view = v;
 	lv_obj_clean(page);
-	lv_obj_set_style_bg_opa(page, v == BRIGHTNESS ? LV_OPA_40 : LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
 	lv_obj_set_hidden(page, false);
 	lv_obj_move_foreground(page);
 }
@@ -209,7 +209,7 @@ static void thumbnail(lv_obj_t *p, int id, int x, int y)
 }
 static bool supports_weather(void)
 {
-	return cur_face != FACE_STANDBY_NIGHT && (cur_face <= FACE_FLOAT || cur_face == FACE_HORIZON);
+	return cur_face != FACE_STANDBY_NIGHT && cur_face != FACE_NIXIE;
 }
 static void settings(int tab)
 {
@@ -220,21 +220,24 @@ static void settings(int tab)
 		button(page, 348 + i * 144, 10, 140, 64, tabs[i], tab == GALLERY + i ? 0x545458 : CARD, W_,
 		       pick_settings, GALLERY + i);
 	if (tab == GALLERY) {
-		const int order[] = {FACE_FLIP,		 FACE_HORIZON,	    FACE_ORBIT,	  FACE_WORDS,
-				     FACE_NIXIE,	 FACE_STANDBY_BOLD, FACE_FLOAT,	  FACE_NUMERALS_DUO,
-				     FACE_WATCH_MODULAR, FACE_WATCH_ANALOG, FACE_CLASSIC, FACE_STANDBY_NIGHT};
-		const char *names[] = {"Flip",	"Horizon", "Orbit",   "Words",	"Nixie",   "Bold",
-				       "Float", "Duo",	   "Modular", "Analog", "Classic", "Night"};
+		static int offset;
+		lv_obj_t *list = listbox(page, 80);
 		for (int i = 0; i < N_FACES; i++) {
-			int id = order[i];
-			lv_obj_t *o = box(page, 30 + (i % 4) * 193, 88 + (i / 4) * 129, 160, 96, CARD, 14);
+			int id = gallery_order[i], x = 30 + (i % 4) * 193, y = 8 + (i / 4) * 129;
+			lv_obj_t *o = box(list, x, y, 160, 96, CARD, 14);
 			bind_click(o, choose_face, id);
 			thumbnail(o, id, 0, 0);
-			if (cur_face == id)
+			if (cur_face == id) {
 				outline(o, AMB);
-			text_at(page, semi(21), cur_face == id ? AMB : W_, names[i], LV_ALIGN_TOP_MID,
-				-290 + (i % 4) * 193, 188 + i / 4 * 129);
+				offset = LV_MAX(0, y - 137);
+			}
+			lv_obj_t *l = text_at(list, semi(21), cur_face == id ? AMB : W_, face_defs[id].tag,
+					      LV_ALIGN_TOP_LEFT, x, y + 100);
+			lv_obj_set_width(l, 160);
+			lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
 		}
+		lv_obj_update_layout(list);
+		lv_obj_scroll_to_y(list, offset, LV_ANIM_OFF);
 	} else if (tab == STYLE) {
 		const char *names[] = {"Weather scene", "Clock motion", "Auto night", "Weather icons",
 				       "Numerals",	"Time",		"Temperature"};
@@ -423,9 +426,28 @@ static void dismiss_brightness(lv_event_t *e)
 	lv_indev_wait_release(lv_indev_active());
 	home();
 }
+/* Faces draw part of their picture outside LVGL and rest under panels: dim a copy of the last frame. */
+static void face_behind(void)
+{
+	static uint32_t pixels[PW * PH];
+	static const lv_image_dsc_t still = {.header = {.magic = LV_IMAGE_HEADER_MAGIC,
+							.cf = LV_COLOR_FORMAT_XRGB8888,
+							.w = PW,
+							.h = PH,
+							.stride = PW * 4},
+					     .data = (const uint8_t *)pixels,
+					     .data_size = sizeof pixels};
+	memcpy(pixels, wx_work, sizeof pixels);
+	lv_obj_t *o = lv_image_create(page);
+	lv_image_set_src(o, &still);
+	lv_obj_set_style_image_recolor(o, lv_color_hex(0), 0);
+	lv_obj_set_style_image_recolor_opa(o, LV_OPA_40, 0);
+}
 static void open_brightness(void)
 {
+	fx_redraw();
 	screen(BRIGHTNESS);
+	face_behind();
 	lv_obj_t *outside = box(page, 0, 0, 800, 480, 0, 0);
 	lv_obj_set_style_bg_opa(outside, LV_OPA_TRANSP, 0);
 	lv_obj_set_clickable(outside, true);

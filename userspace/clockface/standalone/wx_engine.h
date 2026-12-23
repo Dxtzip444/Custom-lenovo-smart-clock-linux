@@ -15,6 +15,10 @@
  */
 #pragma once
 #include "paint.h"
+/* Four pixels at once. GCC turns this into NEON on the clock and SSE on the build host. */
+typedef uint32_t v4u __attribute__((vector_size(16), aligned(4), may_alias));
+typedef int32_t v4i __attribute__((vector_size(16)));
+typedef float v4f __attribute__((vector_size(16), aligned(4), may_alias));
 enum wx_scene { WX_NONE, WX_SNOW, WX_RAIN, WX_STARS, WX_SUN };
 #define WX_MAX 128
 #define WX_SPR 14
@@ -28,6 +32,7 @@ struct wx_p {
 	int16_t bx, by, bw, bh;
 };
 static uint32_t wx_bg[PW * PH], wx_comp[PW * PH], wx_work[PW * PH];
+static uint32_t wx_lv[PW * PH]; /* comp[] without the still layer of fx.h: LVGL alone */
 static uint8_t wx_occ[PW * PH];
 static int16_t wx_ledge[PW]; /* top edge of the digits per column, -1 = none */
 static struct wx_spr wx_spr[WX_SPR];
@@ -42,6 +47,8 @@ static struct {
 	int rects;
 } wx_stat;
 typedef void (*wx_push_t)(int x1, int y1, int x2, int y2); /* copy work[] -> /dev/fb0, rotated */
+static void (*wx_between)(void); /* fx.h draws here: under the particles, over the restored frame */
+static bool fx_live;
 
 static float wx_rnd(void)
 {
@@ -184,7 +191,7 @@ static void wx_on_flush(int x1, int y1, int x2, int y2, const lv_area_t *digits)
 	for (int y = y1; y <= y2; y++)
 		for (int x = x1; x <= x2; x++) {
 			int i = y * PW + x;
-			wx_occ[i] = wx_scene && ((wx_comp[i] ^ wx_bg[i]) & 0xffffff) ? 255 : 0;
+			wx_occ[i] = (wx_scene || fx_live) && ((wx_comp[i] ^ wx_bg[i]) & 0xffffff) ? 255 : 0;
 			wx_work[i] = wx_comp[i];
 		}
 	for (int x = 0; x < PW; x++) {
@@ -260,6 +267,8 @@ static void wx_step(float dt, wx_push_t push)
 		wx_stat.restored += p->bw * p->bh;
 		p->bw = p->bh = 0;
 	}
+	if (wx_between)
+		wx_between();
 	for (int i = 0; i < wx_n; i++) {
 		struct wx_p *p = &wx_p[i];
 		if (!p->on)

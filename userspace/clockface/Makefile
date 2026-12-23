@@ -45,6 +45,9 @@ standalone: $(OUT)/smartclock $(OUT)/nixie/.ready
 $(OUT)/smartclock: $(OUT)/standalone.o $(OUT)/liblvgl.a
 	$(CXX) -o $@ $^ $(LDFLAGS) -lpthread
 
+# The moving faces draw most of the pixels themselves: tune for the clock's own Cortex-A35.
+$(OUT)/standalone.o $(OUT)/touch-test.o: CFLAGS += -O3 -mcpu=cortex-a35
+
 $(OUT)/standalone.o: standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h $(wildcard meteocons/*.json ha-icons/*.png)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -55,19 +58,61 @@ $(OUT)/nixie/.ready: standalone/bake_nixie.c standalone/paint.h
 	$(OUT)/bake_nixie $(dir $@)
 	@touch $@
 
+# The artwork as it is on the clock, for the test and the preview: the fonts, the gallery's pictures and the baked tubes.
+# Asked from the shell, as make's own path functions split a path that has spaces.
+ART_OUT = $(shell mkdir -p $(OUT)/art && cd $(OUT)/art && pwd)/
+$(OUT)/art/.ready: $(OUT)/nixie/.ready Makefile
+	@mkdir -p $(dir $@)
+	for d in fonts thumbs; do \
+		ln -sfn "$(CURDIR)/../../standalone/overlay/usr/local/share/clock/$$d" $(dir $@)$$d; done
+	ln -sfn ../nixie $(dir $@)nixie
+	@touch $@
+
 HOSTCC ?= cc
 .PHONY: standalone
 
 # Exercise real LVGL pointer events without using the framebuffer or a network.
-test-standalone: $(OUT)/touch-test
-	$(AARCH64_RUNNER) $<
+# Four parts, which make -j runs side by side.
+test-standalone: touch-part-0 touch-part-1 touch-part-2 touch-part-3
+touch-part-%: $(OUT)/touch-test
+	$(AARCH64_RUNNER) $< $*
 
-$(OUT)/touch-test: $(OUT)/touch-test.o $(OUT)/liblvgl.a
+$(OUT)/touch-test: $(OUT)/touch-test.o $(OUT)/liblvgl.a | $(OUT)/art/.ready
 	$(CXX) -o $@ $^ $(LDFLAGS) -lpthread
 
 $(OUT)/touch-test.o: standalone/test_touch.c standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DART_DIR='"$(abspath ../../standalone/overlay/usr/local/share/clock)/"' -c -o $@ $<
+	$(CC) $(CFLAGS) -DART_DIR='"$(ART_OUT)"' -c -o $@ $<
 
 AARCH64_RUNNER ?= qemu-aarch64-static
 .PHONY: test-standalone
+
+# Render any face to images on the build host, no clock needed. See tools/preview_faces.py.
+#   make LVGL=... HOSTOUT=... preview
+HOSTOUT ?= $(OUT)-host
+HOST_CFLAGS := -O2 -Wall -DLV_CONF_INCLUDE_SIMPLE -I. -I$(LVGL)
+HOST_OBJS := $(patsubst $(LVGL)/%.c,$(HOSTOUT)/lvgl/%.o,$(LVGL_SRCS)) \
+	     $(patsubst $(LVGL)/%.cpp,$(HOSTOUT)/lvgl/%.o,$(LVGL_CXX_SRCS))
+ART ?= $(ART_OUT)
+preview: $(HOSTOUT)/preview
+
+$(HOSTOUT)/preview: $(HOSTOUT)/preview.o $(HOSTOUT)/liblvgl.a | $(OUT)/art/.ready
+	$(HOSTCXX) -o $@ $^ -lm -lpthread
+
+$(HOSTOUT)/preview.o: standalone/preview.c standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(HOST_CFLAGS) -DART_DIR='"$(ART)"' -c -o $@ $<
+
+$(HOSTOUT)/liblvgl.a: $(HOST_OBJS)
+	@ar rcs $@ $^
+
+$(HOSTOUT)/lvgl/%.o: $(LVGL)/%.c lv_conf.h
+	@mkdir -p $(dir $@)
+	@$(HOSTCC) $(HOST_CFLAGS) -w -c -o $@ $<
+
+$(HOSTOUT)/lvgl/%.o: $(LVGL)/%.cpp lv_conf.h
+	@mkdir -p $(dir $@)
+	@$(HOSTCXX) $(HOST_CFLAGS) -std=c++17 -w -c -o $@ $<
+
+HOSTCXX ?= g++
+.PHONY: preview

@@ -54,6 +54,8 @@ weather_refresh = threading.Event()
 RUN_DIR = "/run/clock/app"
 WEATHER_FILE = "/run/clock/app/weather"
 FORECAST_FILE = "/run/clock/app/forecast"
+HOURLY_FILE = "/run/clock/app/hourly"
+WX_NOW_FILE = "/run/clock/app/wx_now"
 SUN_FILE = "/run/clock/app/sun"
 MEDIA_FILE = "/run/clock/app/media"
 COVER_FILE = "/run/clock/app/cover.jpg"
@@ -79,6 +81,7 @@ DUCK_TIMEOUT_S = 20
 VALID_FACES = {
     "standby_bold", "float", "standby_night", "classic", "watch_modular",
     "numerals_duo", "watch_analog", "flip", "horizon", "orbit", "words", "nixie",
+    "halo", "shadow", "signal", "swarm", "koi", "tank", "pulse", "kindling", "airmail", "bloom", "town",
 }
 VALID_MATH = {"off", "easy", "medium", "hard"}
 VALID_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus"}
@@ -475,6 +478,32 @@ def wmo_to_cond(code, is_day=True):
     return (day_c if is_day else night_c), label
 
 
+def publish_weather_details(cur, hourly, utc_offset):
+    """Wind, humidity and the next 24 hours for the animated faces. Optional: never fails the fetch.
+    Details that did not come with this fetch are removed, not kept from the last one."""
+    try:
+        now = [round(float(cur[k])) for k in
+               ("wind_speed_10m", "wind_direction_10m", "relative_humidity_2m", "cloud_cover")]
+        # wind km/h | from, degrees | humidity % | cloud cover %
+        atomic_write(WX_NOW_FILE, "|".join(map(str, now)) + "\n")
+    except Exception:
+        Path(WX_NOW_FILE).unlink(missing_ok=True)
+    try:
+        rows = []
+        for when, code, is_day, temp, pop, wind in list(zip(
+                hourly["time"], hourly["weather_code"], hourly["is_day"], hourly["temperature_2m"],
+                hourly["precipitation_probability"], hourly["wind_speed_10m"]))[:24]:
+            stamp = calendar.timegm(time.strptime(when, "%Y-%m-%dT%H:%M")) - int(utc_offset)
+            # epoch | condition | temp | chance of rain %, -1 when unknown | wind km/h
+            rows.append(f"{stamp}|{wmo_to_cond(code, bool(is_day))[0]}|{round(float(temp))}"
+                        f"|{-1 if pop is None else round(float(pop))}|{round(float(wind))}")
+        if not rows:
+            raise ValueError("no hours")
+        atomic_write(HOURLY_FILE, "\n".join(rows) + "\n")
+    except Exception:
+        Path(HOURLY_FILE).unlink(missing_ok=True)
+
+
 def fetch_weather_once():
     with config_lock:
         loc = dict(config.get("location") or {})
@@ -487,7 +516,8 @@ def fetch_weather_once():
     url = (
         "https://api.open-meteo.com/v1/forecast?"
         f"latitude={loc['lat']}&longitude={loc['lon']}"
-        "&current=temperature_2m,weather_code,is_day"
+        "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m,cloud_cover"
+        "&hourly=temperature_2m,weather_code,is_day,precipitation_probability,wind_speed_10m&forecast_hours=24"
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"
         f"&temperature_unit={tunit}&timezone=auto&forecast_days=5"
     )
@@ -520,6 +550,7 @@ def publish_weather(data, sym):
 
     hi0 = round(float(highs[0])) if highs else temp
     lo0 = round(float(lows[0])) if lows else temp
+    publish_weather_details(cur, data.get("hourly") or {}, data.get("utc_offset_seconds") or 0)
     # Line 1: condition, Line 2: display text, Line 3: H|L|temp_num
     atomic_write(WEATHER_FILE, f"{cond}\n{temp}{sym}  {label}\n{hi0}|{lo0}|{temp}\n")
 
@@ -1829,8 +1860,8 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
                     candidate["weather_opt_in"] = False
                     weather_changed = True
                 save_config_locked(candidate)
-                if body.get("weather_off") is True:
-                    for path in (WEATHER_FILE, FORECAST_FILE, SUN_FILE):
+                if weather_changed:  # another place or unit: what is on the clock is wrong now
+                    for path in (WEATHER_FILE, FORECAST_FILE, SUN_FILE, HOURLY_FILE, WX_NOW_FILE):
                         Path(path).unlink(missing_ok=True)
             if weather_changed:
                 weather_refresh.set()

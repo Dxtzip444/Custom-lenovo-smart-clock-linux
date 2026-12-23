@@ -7,6 +7,35 @@
 #define main device_main
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/time.h>
+#include <time.h>
+/* Faces animate against the clock. Time only passes in advance(), so every run draws the same frames. */
+static uint32_t now_ms;
+static double wall = 1781604500; /* 2026-06-16 10:08:20 UTC */
+static double fx_clock(void)
+{
+	return wall;
+}
+static uint32_t tick_ms(void)
+{
+	return now_ms;
+}
+static time_t test_time(time_t *t)
+{
+	if (t)
+		*t = (time_t)wall;
+	return (time_t)wall;
+}
+#define FX_CLOCK
+#define time(x) test_time(x)
+static bool no_memory;
+static void *test_malloc(size_t n)
+{
+	return no_memory ? NULL : malloc(n);
+}
+#define malloc(n) test_malloc(n)
 static atomic_int stop_requests;
 static atomic_bool reject_answer;
 static atomic_int play_requests, joins;
@@ -43,22 +72,14 @@ static char *http_sync_req(const char *method, const char *path, const char *bod
 #include "main.c"
 #undef main
 
-static uint32_t now_ms;
 static lv_indev_data_t pointer;
-static uint32_t simulated_clock(void)
-{
-	return now_ms;
-}
 static void advance(unsigned ms)
 {
 	for (unsigned n = 0; n < ms; n += 20) {
 		now_ms += 20;
+		wall += .02;
 		lv_timer_handler();
 	}
-}
-static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
-{
-	lv_display_flush_ready(d);
 }
 static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -180,7 +201,284 @@ static void test_wifi(void)
 	wait_wifi(SYSTEM);
 	assert(joins == 2 && !strcmp(cur_ip, "192.0.2.4"));
 }
-int main(void)
+static long glow(void) /* of the part of the screen above the brightness panel */
+{
+	long sum = 0;
+	for (int x = 0; x < PW; x++)
+		for (int y = 0; y < 264; y++) {
+			uint32_t c = ((uint32_t *)(fb + (size_t)x * fix.line_length))[PH - 1 - y];
+			sum += (c & 255) + (c >> 8 & 255) + (c >> 16 & 255);
+		}
+	return sum;
+}
+static bool shown_now(void) /* everything that was drawn has reached the panel */
+{
+	for (int y = 0; y < PH; y++)
+		for (int x = 0; x < PW; x++) {
+			uint32_t c = wx_work[y * PW + x], p = ((uint32_t *)(fb + (size_t)x * fix.line_length))[PH - 1 - y];
+			if ((p & 0xffffff) != ((c & 0xff00) | (c >> 16 & 255) | (c & 255) << 16))
+				return false;
+		}
+	return true;
+}
+static void check_shown(void)
+{
+	/* What LVGL drew last may wait for the next frame of the face, never for longer. */
+	for (int i = 0; i < 8 && !shown_now(); i++)
+		advance(20);
+	assert(shown_now());
+	fx_redraw();
+	assert(shown_now());
+}
+static void sky(const char *cond, const char *temps, const char *now, const char *hours)
+{
+	static double stamp = 1781604500; /* a new time for every version of the files */
+	char text[128];
+	snprintf(text, sizeof text, "%s\n%s\n", cond, temps);
+	fixture(WEATHER_FILE, text);
+	fixture(RUNTIME_DIR "wx_now", now);
+	fixture(RUNTIME_DIR "hourly", hours);
+	stamp = LV_MAX(stamp + 1, wall);
+	struct timespec at[2] = {{stamp}, {stamp}};
+	assert(!utimensat(AT_FDCWD, WEATHER_FILE, at, 0) && !utimensat(AT_FDCWD, RUNTIME_DIR "hourly", at, 0) &&
+	       !utimensat(AT_FDCWD, RUNTIME_DIR "wx_now", at, 0));
+	read_weather();
+	assert(!strcmp(w_cond, cond) && temp_ok);
+}
+static void painted(void) /* the sky comes from another thread */
+{
+	bool done = false;
+	for (int i = 0; i < 5000 && !done; i++) {
+		pthread_mutex_lock(&sky_mu);
+		done = !background || complete == requested;
+		pthread_mutex_unlock(&sky_mu);
+		if (!done)
+			usleep(1000);
+	}
+	assert(done);
+	advance(200);
+}
+static bool shows_seconds(int f) /* even when motion is off */
+{
+	return f == FACE_HORIZON || f == FACE_TANK || f == FACE_SHADOW || f == FACE_TOWN;
+}
+static void picture(uint32_t *out, int f, bool twelve, double at)
+{
+	cur_face = f;
+	time_12h = twelve;
+	wall = at;
+	tm_now = *localtime(&(time_t){time(NULL)});
+	render_face();
+	painted();
+	memcpy(out, wx_work, PW * PH * 4);
+}
+static int unlike(const uint32_t *a, const uint32_t *b)
+{
+	int n = 0;
+	for (int i = 0; i < PW * PH; i++)
+		n += a[i] != b[i];
+	return n;
+}
+/* At half past nine the digits are the same on a 12 h and a 24 h clock, but the leading zero is not there. */
+static void test_time_format(void)
+{
+	static uint32_t zero[PW * PH], none[PW * PH], again[PW * PH];
+	struct tm t = tm_now;
+	t.tm_hour = 9;
+	t.tm_min = 30;
+	t.tm_sec = 30;
+	double at = mktime(&t);
+	motion = false;
+	sky("cloudy", "72°F  Weather\n79|61|72", "14|230|60|40\n", "1781604000|cloudy|71|55|10\n");
+	for (int f = 0; f < N_FACES; f++) {
+		picture(zero, f, false, at - 60);
+		picture(zero, f, false, at);
+		picture(none, f, true, at);
+		picture(again, f, false, at);
+		assert(unlike(zero, again) <= (shows_seconds(f) ? 2000 : 0));
+		if (f == FACE_PULSE || f == FACE_SWARM || f == FACE_TANK || f == FACE_HALO || f == FACE_SHADOW || f == FACE_FLOAT)
+			assert(unlike(zero, none) > 8000);
+	}
+	motion = time_12h = true;
+}
+static bool on_board(const char *s)
+{
+	board_fill();
+	for (int i = 0; i < board_n; i++)
+		if (strstr(board_msg[i], s))
+			return true;
+	return false;
+}
+static void test_details(void) /* the hours and the wind are optional, and go stale on their own */
+{
+	static const char temps[] = "72°F  Weather\n79|61|72";
+	char text[2048];
+	int n = 0;
+	for (int h = 0; h < 24; h++)
+		n += snprintf(text + n, sizeof text - n, "%ld|cloudy|70|5|9\n", (long)(wall / 3600 + h) * 3600);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(wx_now.ok && wx_hours.n == 24 && on_board("DRY FOR THE NEXT DAY"));
+	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|5|9\n", (long)wall, (long)wall + 3600);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(on_board("DRY FOR 2 HOURS") && !on_board("DAY"));
+	/* Hours that are missing or unknown are not dry. */
+	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|5|9\n", (long)wall, (long)wall + 23 * 3600);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("DRY"));
+	snprintf(text, sizeof text, "%ld|cloudy|70|5|9\n%ld|cloudy|70|-1|9\n%ld|cloudy|70|5|9\n", (long)wall,
+		 (long)wall + 3600, (long)wall + 7200);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("DRY"));
+	n = 0;
+	for (int h = 0; h < 24; h++)
+		n += snprintf(text + n, sizeof text - n, "%ld|cloudy|70|%d|9\n", (long)wall + h * 3600, h == 22 ? -1 : 5);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(on_board("DRY FOR 22 HOURS") || on_board("DRY FOR 21 HOURS"));
+	n = 0;
+	for (int h = 0; h < 24; h++) /* fetched before the hour changed */
+		n += snprintf(text + n, sizeof text - n, "%ld|cloudy|70|%d|9\n", (long)(wall / 3600 - 1 + h) * 3600, h ? 5 : -1);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("DAY") && on_board("DRY FOR 2"));
+	/* Without motion the board stands still, on the alarm if there is one. */
+	COPY(next_alarm_disp, "Wed 12:00 AM");
+	board_fill();
+	assert(!strcmp(board_msg[board_quiet], "72\xb0 ALARM WED 12:00 AM"));
+	COPY(temperature, "-40°");
+	board_fill();
+	assert(strstr(board_msg[board_quiet], "  ALARM WED 12:00 AM  "));
+	*next_alarm_disp = 0;
+	board_fill();
+	assert(!board_quiet && strstr(board_msg[0], "JUN"));
+	snprintf(text, sizeof text, "%ld|rainy|70|90|9\n%ld|cloudy|70|5|9\n", (long)wall - 3700, (long)wall - 100);
+	sky("cloudy", temps, "14|230|60|40\n", text);
+	assert(!on_board("RAIN") && !on_board("DRY"));
+	struct timespec old[2] = {{wall - WEATHER_MAX_AGE - 5}, {wall - WEATHER_MAX_AGE - 5}};
+	assert(!utimensat(AT_FDCWD, RUNTIME_DIR "wx_now", old, 0));
+	read_weather();
+	assert(!wx_now.ok && wx_hours.n == 2 && temp_ok);
+	unlink(RUNTIME_DIR "hourly");
+	read_weather();
+	assert(!wx_hours.n && temp_ok);
+}
+static void test_marks(void) /* a shape that ends between two rows of tiles marks both */
+{
+	static const float shape[] = {96, 20, 120, 20, 120, 2 * FX_T - .3f, 96, 2 * FX_T - .3f};
+	uint32_t *below = &wx_work[2 * FX_T * PW + 104];
+	memset(wx_occ, 0, sizeof wx_occ);
+	memset(fx_new, 0, sizeof fx_new);
+	*below = 0xff000000;
+	fx_poly(shape, 4, 0xffffff, 1);
+	assert(*below != 0xff000000 && fx_new[2][104 / FX_T]);
+	fx_mark(0, -9, 9, -.2f);
+	assert(fx_new[0][0]);
+}
+static void test_no_memory(void)
+{
+	static uint8_t ink[16] = {[5] = 255, [6] = 255};
+	static const struct glyph dot = {.a = ink, .w = 4, .h = 4};
+	no_memory = true;
+	assert(!tank_edges(&dot));
+	tank_digit(&dot, 400, 0, 0xffffff, 0, 0, TK_GLASS);
+	no_memory = false;
+	assert(tank_edges(&dot));
+}
+static void show_face(int f, double second)
+{
+	cur_face = f;
+	wall = ceil(wall / 60) * 60 + second;
+	tm_now = *localtime(&(time_t){time(NULL)});
+	memset(fb, 0, PW * fix.line_length);
+	render_face();
+}
+/* Every face, in weather that moves a lot, over a change of the minute. The framebuffer has no spare bytes. */
+static void draw_faces(int part)
+{
+	static const char *const skies[] = {"lightning-rainy", "snowy", "fog", "partlycloudy"};
+	assert(home_visible() && lv_obj_is_hidden(ring_panel));
+	weather_bg = motion = true;
+	for (int i = 0; i < 10; i++)
+		assert(nixie_tube(i) && glyph("Black", 288, '0' + i)->w); /* or there is no time to check */
+	for (int i = 0; i < 4; i++) {
+		if (part >= 0 && part != i)
+			continue;
+		char text[4096];
+		int n = 0;
+		for (int h = 0; h < 24; h++)
+			n += snprintf(text + n, sizeof text - n, "%ld|%s|%d|%d|%d\n",
+				      (long)(wall / 3600 + h) * 3600, skies[i], 20 + h, h * 4, i ? h : 250);
+		sky(skies[i], "72°F  Weather\n79|61|72", i ? "45|230|60|40\n" : "250|230|60|40\n", text);
+		for (int f = 0; f < N_FACES; f++) {
+			show_face(f, 59.5);
+			advance(1400);
+			size_t lit = 0;
+			for (int px = 0; px < PW * PH; px++)
+				lit += (((uint32_t *)fb)[px] & 0xffffff) != 0;
+			assert(lit > 5000);
+			check_shown();
+			if (i % 2)
+				continue;
+			/* The brightness panel dims the face behind it. The time must stay. */
+			long before = glow();
+			lv_display_trigger_activity(NULL);
+			open_brightness();
+			advance(400);
+			assert(view == BRIGHTNESS);
+			assert(glow() > before * .45 && glow() < before * .75);
+			home();
+			advance(200);
+			assert(home_visible() && glow() > before * .8);
+			check_shown();
+		}
+	}
+	/* Forecasts nobody expects, network time that sets the clock back, and motion switched off. */
+	static const char *const odd[][3] = {
+	    {"72°F  Weather\n79|61|72", "14|230|60|40\n", "1781604000|cloudy|71|55|10\n"},
+	    {"9999°F  Weather\n9999|-9999|9999", "2000000000|-5|900|-1\n",
+	     "9223372036854775807|cloudy|71|55|10\n1781604000|rainy|2000000000|2000000000|2000000000\n"
+	     "1781607600|rainy|-2000000000|-5|-5\n"},
+	    {"-40°F  Weather\n-30|-50|-40", "nonsense", "nonsense"},
+	};
+	for (int i = 0; i < 3; i++) {
+		if (part >= 0 && part != i)
+			continue;
+		for (int f = 0; f < N_FACES; f++) {
+			sky("cloudy", odd[i][0], odd[i][1], odd[i][2]);
+			motion = true;
+			show_face(f, 30);
+			advance(200);
+			wall -= 25;
+			advance(200);
+			assert(fx.clock >= 0 && fx.since >= 0);
+			check_shown();
+			motion = false;
+			show_face(f, 30);
+			painted();
+			static uint32_t once[PW * PH];
+			memcpy(once, wx_work, sizeof once);
+			check_shown();
+			/* Right the first time: nothing corrects it. */
+			assert(shows_seconds(f) || !memcmp(once, wx_work, sizeof once));
+			open_brightness();
+			advance(100);
+			home();
+			painted();
+			assert(home_visible() && (shows_seconds(f) || !memcmp(once, wx_work, sizeof once)));
+			check_shown();
+		}
+	}
+	motion = true;
+	if (part < 0 || part == 3) {
+		test_time_format();
+		test_details();
+		test_no_memory();
+		test_marks();
+	}
+	unlink(RUNTIME_DIR "hourly");
+	unlink(RUNTIME_DIR "wx_now");
+	unlink(WEATHER_FILE);
+}
+/* Without arguments everything. With 0 to 3 a quarter of the face checks, to run them side by side. */
+int main(int argc, char **argv)
 {
 	char dir[] = "/tmp/clock-ui-XXXXXX";
 	assert(mkdtemp(dir) && !chdir(dir));
@@ -190,14 +488,19 @@ int main(void)
 	fixture(UI_SOUNDS_FILE, "chime.wav\n");
 	fixture(ALARM_FILE, "state=idle\n");
 	fixture(FORECAST_FILE, "sunny|Today|28|12\n");
+	fix.line_length = PH * 4;
+	var.xres = PH;
+	fb_fd = -1;
+	fb = calloc(PW, fix.line_length);
+	assert(fb);
 	static uint32_t buffers[2][PW * 60];
 	lv_init();
-	lv_tick_set_cb(simulated_clock);
+	lv_tick_set_cb(tick_ms);
 	init_ha_icons();
 	lv_display_t *d = lv_display_create(PW, PH);
 	lv_display_set_color_format(d, LV_COLOR_FORMAT_XRGB8888);
 	lv_display_set_buffers(d, buffers[0], buffers[1], sizeof buffers[0], LV_DISPLAY_RENDER_MODE_PARTIAL);
-	lv_display_set_flush_cb(d, flush);
+	lv_display_set_flush_cb(d, flush_cb);
 	setup_ui();
 	lv_indev_t *touch = lv_indev_create();
 	lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
@@ -341,12 +644,17 @@ int main(void)
 	release();
 	usleep(50000);
 	assert(stop_requests == 1);
+	fixture(ALARM_FILE, "state=idle\n");
+	poll_alarm();
+	home();
+	advance(120);
+	draw_faces(argc > 1 ? atoi(argv[1]) : -1);
 	unlink(ALARM_FILE);
 	unlink(UI_SETTINGS_FILE);
 	unlink(UI_ALARMS_FILE);
 	unlink(UI_SOUNDS_FILE);
 	unlink(FORECAST_FILE);
 	assert(!chdir("/") && !rmdir(dir));
-	puts("Touch navigation, Wi-Fi, brightness and forecast swipes, editor and math keypad passed");
+	puts("Touch navigation, Wi-Fi, brightness and forecast swipes, editor, math keypad and all faces passed");
 	return 0;
 }

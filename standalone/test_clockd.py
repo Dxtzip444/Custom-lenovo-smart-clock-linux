@@ -147,7 +147,7 @@ class TestClock(unittest.TestCase):
         for face in d.VALID_FACES:
             self.request("settings", {"face": face, "clock_anim": False})
             self.assertIn("face=" + face + "\n", Path(d.UI_SETTINGS_FILE).read_text())
-        self.assertEqual(len(d.VALID_FACES), 12)
+        self.assertEqual(len(d.VALID_FACES), 23)
         self.assertIn("|easy|35|30", Path(d.UI_ALARMS_FILE).read_text())
         d.load_config()
         self.assertTrue(d.config["alarms"][0]["enabled"])
@@ -350,7 +350,7 @@ class TestClock(unittest.TestCase):
 
     def test_weather_off_discards_cache_and_in_flight_response(self):
         self.request("settings", {"location": {"lat": 15, "lon": 10, "city": "Test"}})
-        paths = [Path(p) for p in (d.WEATHER_FILE, d.FORECAST_FILE, d.SUN_FILE)]
+        paths = [Path(p) for p in (d.WEATHER_FILE, d.FORECAST_FILE, d.SUN_FILE, d.HOURLY_FILE, d.WX_NOW_FILE)]
         for path in paths:
             path.write_text("old")
         def response(*args, **kwargs):
@@ -562,6 +562,41 @@ class TestClock(unittest.TestCase):
         self.assertEqual(len(Path(d.FORECAST_FILE).read_text().splitlines()), 5)
         self.assertIn("snowy", Path(d.WEATHER_FILE).read_text())
         self.assertIn("07:00|17:00", Path(d.SUN_FILE).read_text())
+        self.assertFalse(Path(d.HOURLY_FILE).exists())  # the details are optional
+
+    def test_weather_details(self):
+        now = {"wind_speed_10m": 12.6, "wind_direction_10m": 270, "relative_humidity_2m": 81, "cloud_cover": 40}
+        hours = 30
+        hourly = {"time": [f"2026-01-0{1 + h // 24}T{h % 24:02}:00" for h in range(hours)],
+                  "weather_code": [71] * hours, "is_day": [0] * hours, "temperature_2m": [-1.6] * hours,
+                  "precipitation_probability": [None] + [55] * (hours - 1), "wind_speed_10m": [9.4] * hours}
+        d.publish_weather_details(now, hourly, 3600)
+        self.assertEqual(Path(d.WX_NOW_FILE).read_text(), "13|270|81|40\n")
+        rows = Path(d.HOURLY_FILE).read_text().splitlines()
+        self.assertEqual(len(rows), 24)
+        # Midnight at UTC+1 is 23:00 UTC the day before.
+        self.assertEqual(rows[0], "1767222000|snowy|-2|-1|9")
+        self.assertEqual(rows[1], "1767225600|snowy|-2|55|9")
+        # Without valid details the old ones go, each file on its own.
+        d.publish_weather_details(now, {"time": ["nonsense"]}, None)
+        self.assertTrue(Path(d.WX_NOW_FILE).exists())
+        self.assertFalse(Path(d.HOURLY_FILE).exists())
+        d.publish_weather_details({k: float("inf") for k in now}, hourly, 0)
+        self.assertFalse(Path(d.WX_NOW_FILE).exists())
+        self.assertTrue(Path(d.HOURLY_FILE).exists())
+        d.publish_weather_details(now, {**hourly, "temperature_2m": [float("inf")] * hours}, 0)
+        d.publish_weather_details({}, {}, 0)
+        self.assertFalse(Path(d.WX_NOW_FILE).exists() or Path(d.HOURLY_FILE).exists())
+
+    def test_new_place_or_unit_discards_weather(self):
+        files = [Path(p) for p in (d.WEATHER_FILE, d.FORECAST_FILE, d.SUN_FILE, d.HOURLY_FILE, d.WX_NOW_FILE)]
+        unit = "C" if d.config["temp_unit"] == "F" else "F"
+        for body, kept in (({"temp_unit": d.config["temp_unit"]}, True), ({"temp_unit": unit}, False),
+                           ({"location": {"city": "Oslo", "lat": 59.91, "lon": 10.75}}, False)):
+            for file in files:
+                file.write_text("old")
+            self.request("settings", body)
+            self.assertEqual([f.exists() for f in files], [kept] * len(files), body)
 
 
 if __name__ == "__main__":

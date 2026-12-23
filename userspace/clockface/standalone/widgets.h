@@ -3,41 +3,26 @@ static lv_font_t *font(const char *name, int size)
 {
 	static struct {
 		const char *name;
-		void *bytes;
-		size_t length;
-	} files[12];
-	static struct {
-		int file, size;
+		int size;
 		lv_font_t *font;
-	} fonts[64];
-	int k = 0, i = 0;
-	while (k < 12 && files[k].name && strcmp(files[k].name, name))
-		k++;
-	if (k == 12)
-		return (lv_font_t *)&lv_font_montserrat_28;
-	if (!files[k].name) {
-		char path[256];
-		snprintf(path, sizeof path, ART_DIR "fonts/%s%s.ttf",
-			 strncmp(name, "Barlow", 6) ? "InterDisplay-" : "", name);
-		files[k].bytes = read_file(path, &files[k].length);
-		files[k].name = name;
-	}
-	if (!files[k].bytes)
-		return (lv_font_t *)&lv_font_montserrat_28;
-	while (i < 64 && fonts[i].font) {
-		if (fonts[i].file == k && fonts[i].size == size)
+	} fonts[96];
+	int i = 0;
+	while (i < 96 && fonts[i].font) {
+		if (fonts[i].size == size && !strcmp(fonts[i].name, name))
 			return fonts[i].font;
 		i++;
 	}
-	if (i == 64)
+	size_t len = 0;
+	const void *bytes = font_bytes(name, &len);
+	if (i == 96 || !bytes)
 		return (lv_font_t *)&lv_font_montserrat_28;
-	lv_font_t *f = lv_tiny_ttf_create_data(files[k].bytes, files[k].length, size);
+	lv_font_t *f = lv_tiny_ttf_create_data(bytes, len, size);
 	if (!f)
 		return (lv_font_t *)&lv_font_montserrat_28;
 	f->fallback = &lv_font_montserrat_28;
 	fonts[i].font = f;
 	fonts[i].size = size;
-	fonts[i].file = k;
+	fonts[i].name = name;
 	return f;
 }
 #define semi(sz) font("SemiBold", sz)
