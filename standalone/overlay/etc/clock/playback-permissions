@@ -1,0 +1,7 @@
+#!/bin/sh
+# devtmpfs resets ownership at every boot. dmix needs the ALSA timer too.
+set -eu
+set -- /dev/snd/pcmC0D0p /dev/snd/controlC0 /dev/snd/timer
+chgrp audio "$@"
+chmod 660 "$@"
+chmod 600 /dev/snd/pcm*c
