@@ -91,6 +91,53 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual((g.dev, g.bt), (0, 0))
         self.assertFalse(guard.Guard().dev)
 
+    def test_bluetooth_failure_does_not_block_manual_lock(self):
+        self.patch(guard, "PIN", self.tmp / "pin")
+        self.patch(guard, "RUN", self.tmp)
+        stop = self.patch(guard, "lock_ssh", mock.Mock())
+        self.patch(guard, "stop_pairing", mock.Mock(side_effect=OSError("no controller")))
+        g = guard.Guard()
+        g.agent = mock.Mock()
+        g.dev = guard.time.monotonic() + 600
+        g.tick()
+        self.assertIsNone(g.agent)
+        self.assertTrue((self.tmp / "security").exists())
+        g.command("lock")
+        stop.assert_called_once()
+        self.assertEqual(g.dev, 0)
+
+    def test_installer_checks_firewall_without_changing_policy(self):
+        # Run the installer's actual checks with a stub for the kernel interface.
+        script = (USR / "bin/clock-prepare").read_text()
+        checks = script[script.index("check_matches()"):script.index("curl -V")]
+        for fail in (False, True):
+            for cmd in ("iptables-legacy", "ip6tables-legacy"):
+                stub = self.tmp / cmd
+                stub.write_text('#!/bin/sh\necho "$@"\n' + ('case "$*" in *--datestop*) exit 1;; esac\n' if fail else ''))
+                stub.chmod(0o755)
+            r = subprocess.run(["/bin/sh", "-ec", checks], env={"PATH": str(self.tmp)},
+                               text=True, capture_output=True)
+            self.assertEqual(r.returncode, int(fail), r.stderr)
+            self.assertIn("-m time", r.stdout)
+            self.assertIn("-m conntrack", r.stdout)
+            self.assertEqual(r.stdout.count("-X SC_CHECK_"), 1 if fail else 2)
+            self.assertNotIn("INPUT", r.stdout)
+            self.assertNotIn("-P ", r.stdout)
+
+    def test_playback_permissions_and_install_probes(self):
+        etc = ROOT / "overlay/etc/clock"
+        prepare = (USR / "bin/clock-prepare").read_text()
+        self.assertIn("playback-permissions", (etc / "rcS").read_text())
+        self.assertIn("playback-permissions", prepare)
+        perms = (etc / "playback-permissions").read_text()
+        self.assertIn("/dev/snd/timer", perms)
+        self.assertIn("chmod 600 /dev/snd/pcm*c", perms)
+        self.assertIn("addgroup -g 3003 clockinet", prepare)
+        self.assertIn("addgroup clocksvc clockinet", prepare)
+        checks = prepare.split("su-exec clocksvc python3 -I - <<'CHECK'")[1].split("\nCHECK")[0]
+        self.assertIn("listener.bind", checks)
+        self.assertIn('"aplay", "-q", "-D", "default"', checks)
+
     def test_admin_allowlist(self):
         self.patch(guard, "RUN", self.tmp)
         self.patch(guard, "ADMIN", self.tmp / "admin-ip")

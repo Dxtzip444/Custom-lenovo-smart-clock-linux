@@ -3,16 +3,30 @@
 set -eu
 umask 077
 mountpoint -q /data
-for cmd in iptables-legacy ip6tables-legacy su-exec curl openssl python3 dropbear bluetoothctl bt-agent; do
+for cmd in iptables-legacy ip6tables-legacy su-exec curl openssl aplay python3 dropbear bluetoothctl bt-agent; do
     command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }
 done
 for cmd in iptables-legacy ip6tables-legacy; do
     "$cmd" -V | grep -q legacy || { echo "Need legacy $cmd" >&2; exit 1; }
     "$cmd" -S INPUT >/dev/null
 done
-iptables-legacy -m time -h >/dev/null
-iptables-legacy -m conntrack -h >/dev/null
-ip6tables-legacy -m conntrack -h >/dev/null
+# Prove the kernel accepts the required matches without touching live policy.
+check_matches() (
+    cmd=$1
+    chain=SC_CHECK_$$
+    "$cmd" -N "$chain"
+    trap '"$cmd" -F "$chain"; "$cmd" -X "$chain"' EXIT
+    "$cmd" -A "$chain" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    if [ "$cmd" = iptables-legacy ]; then
+        "$cmd" -A "$chain" -m time --datestop 2030-01-01T00:00:00 -j ACCEPT
+        "$cmd" -A "$chain" -p tcp --dport 8443 -j ACCEPT
+        "$cmd" -A "$chain" -p udp --dport 5353 -j ACCEPT
+    else
+        "$cmd" -A "$chain" -p ipv6-icmp -j ACCEPT
+    fi
+)
+check_matches iptables-legacy
+check_matches ip6tables-legacy
 curl -V | grep -qi UnixSockets
 python3 -I -c 'import hashlib, ssl; assert hasattr(hashlib,"scrypt")'
 test -s /root/.ssh/authorized_keys
@@ -24,12 +38,36 @@ if ! id clocksvc >/dev/null 2>&1; then
 fi
 test "$(id -u clocksvc)" != 0
 test "$(id -gn clocksvc)" = audio
+# The vendor kernel enables ANDROID_PARANOID_NETWORK. Only the numeric
+# supplemental GID matters. Never silently join an unrelated existing group.
+if ! grep -q '^clockinet:[^:]*:3003:' /etc/group; then
+    if grep -Eq '^([^:]+:[^:]*:3003:|clockinet:)' /etc/group; then
+        echo "Resolve the GID 3003 / clockinet conflict before installing" >&2
+        exit 1
+    fi
+    addgroup -g 3003 clockinet
+fi
+id -G clocksvc | tr " " "\n" | grep -qx 3003 || addgroup clocksvc clockinet
 # Separate private group for TLS and the volume socket.
 grep -q '^clockapp:' /etc/group || addgroup -S clockapp
 id -nG clocksvc | tr " " "\n" | grep -qx clockapp || addgroup clocksvc clockapp
 chown -R root:clockapp /etc/clock/tls
 chmod 750 /etc/clock/tls
 chmod 640 /etc/clock/tls/clock.key /etc/clock/tls/clock.crt
+# Use the same helper from either the staged overlay or the installed tree.
+"$(dirname "$0")/../../../etc/clock/playback-permissions"
+su-exec clocksvc python3 -I - <<'CHECK'
+import socket
+import ssl
+import subprocess
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain("/etc/clock/tls/clock.crt", "/etc/clock/tls/clock.key")
+subprocess.run(["aplay", "-q", "-D", "default", "-t", "raw", "-f", "S16_LE", "-c", "2", "-r", "48000"],
+               input=bytes(48000), timeout=8, check=True)
+CHECK
 mkdir -p /data/security /data/clock /data/sounds /var/log/smartclock
 chown root:root /data/security
 chmod 700 /data/security

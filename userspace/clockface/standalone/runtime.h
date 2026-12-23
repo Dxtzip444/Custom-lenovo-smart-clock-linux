@@ -334,6 +334,12 @@ static void read_weather(void)
 {
 	static struct timespec last, sun, fc;
 	struct stat st;
+	if (sunrise && access(RUNTIME_DIR "sun", F_OK) != 0) {
+		sunrise = sunset = 0;
+		dirty = true;
+	}
+	if (!lv_obj_is_hidden(forecast_panel) && fc.tv_sec && access(FORECAST_FILE, F_OK) != 0)
+		hide_forecast(NULL);
 	if (file_changed(RUNTIME_DIR "sun", &sun)) {
 		FILE *f = fopen(RUNTIME_DIR "sun", "r");
 		long rise, set;
@@ -492,6 +498,8 @@ static void setup_ui(void)
 	    pthread_create(&th, NULL, post_thread, (void *)1) || pthread_create(&th, NULL, paint_sky, NULL))
 		exit(1);
 	tick_ui(NULL);
+	if (access(HARDWARE_DIR "firewall-failed", F_OK) == 0)
+		show_toast("Firewall failed. Check time before using alarms.");
 	lv_timer_create(tick_ui, 160, NULL);
 	lv_timer_create(step_scene, 67, NULL);
 }

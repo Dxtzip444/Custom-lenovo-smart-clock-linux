@@ -242,10 +242,15 @@ class Guard:
             self.message = "Developer Mode locked"
             self.dev = 0
         if self.agent is not None and (now >= self.bt or self.agent.poll() is not None):
-            stop_pairing()
+            # A missing controller must not starve the SSH lock command.
             self.agent = None
             self.bt = 0
-            self.message = "Bluetooth pairing closed"
+            try:
+                stop_pairing()
+                self.message = "Bluetooth pairing closed"
+            except (OSError, subprocess.SubprocessError):
+                self.bt_ready = False  # retry on the normal five-second poll
+                self.message = "Bluetooth unavailable"
         if now >= self.poll:
             self.poll = now + 5
             try:
@@ -288,6 +293,9 @@ def main():
         while True:
             try:
                 guard.tick()
+            except (ValueError, OSError, subprocess.SubprocessError):
+                guard.message = "Check security setup"
+            try:
                 guard.command(control.recv(80).decode("ascii"))
             except socket.timeout:
                 continue

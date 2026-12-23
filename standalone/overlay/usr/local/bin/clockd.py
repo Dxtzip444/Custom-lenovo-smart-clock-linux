@@ -498,51 +498,56 @@ def fetch_weather_once():
         with config_lock:
             if config["location"] != loc or config["temp_unit"] != unit:
                 return False
-        cur = data["current"]
-        cond, label = wmo_to_cond(cur.get("weather_code", 0), bool(cur.get("is_day", 1)))
-        temp = round(float(cur.get("temperature_2m", 0)))
-
-        daily = data.get("daily", {})
-        times = daily.get("time", [])
-        codes = daily.get("weather_code", [])
-        highs = daily.get("temperature_2m_max", [])
-        lows = daily.get("temperature_2m_min", [])
-        sunrises = daily.get("sunrise", [])
-        sunsets = daily.get("sunset", [])
-
-        hi0 = round(float(highs[0])) if highs else temp
-        lo0 = round(float(lows[0])) if lows else temp
-        # Line 1: condition, Line 2: display text, Line 3: H|L|temp_num
-        atomic_write(WEATHER_FILE, f"{cond}\n{temp}{sym}  {label}\n{hi0}|{lo0}|{temp}\n")
-
-        lines = []
-        for i in range(min(5, len(times), len(codes), len(highs), len(lows))):
-            dcond, _ = wmo_to_cond(codes[i], True)
-            if i == 0:
-                dname = "Today"
-            else:
-                try:
-                    dname = datetime.strptime(times[i], "%Y-%m-%d").strftime("%a")
-                except Exception:
-                    dname = times[i]
-            lines.append(f"{dcond}|{dname}|{round(float(highs[i]))}|{round(float(lows[i]))}")
-        if lines:
-            atomic_write(FORECAST_FILE, "\n".join(lines) + "\n")
-
-        if sunrises and sunsets:
-            try:
-                sr_dt = datetime.strptime(sunrises[0], "%Y-%m-%dT%H:%M")
-                ss_dt = datetime.strptime(sunsets[0], "%Y-%m-%dT%H:%M")
-                atomic_write(
-                    SUN_FILE,
-                    f"{int(sr_dt.timestamp())}|{int(ss_dt.timestamp())}|{sr_dt.strftime('%H:%M')}|{ss_dt.strftime('%H:%M')}\n",
-                )
-            except Exception:
-                pass
-        return True
+            # Serialize publication with opt-out, including a fetch already in flight.
+            return publish_weather(data, sym)
     except Exception as e:
         print("Weather fetch failed:", type(e).__name__, file=sys.stderr)
         return False
+
+
+def publish_weather(data, sym):
+    cur = data["current"]
+    cond, label = wmo_to_cond(cur.get("weather_code", 0), bool(cur.get("is_day", 1)))
+    temp = round(float(cur.get("temperature_2m", 0)))
+
+    daily = data.get("daily", {})
+    times = daily.get("time", [])
+    codes = daily.get("weather_code", [])
+    highs = daily.get("temperature_2m_max", [])
+    lows = daily.get("temperature_2m_min", [])
+    sunrises = daily.get("sunrise", [])
+    sunsets = daily.get("sunset", [])
+
+    hi0 = round(float(highs[0])) if highs else temp
+    lo0 = round(float(lows[0])) if lows else temp
+    # Line 1: condition, Line 2: display text, Line 3: H|L|temp_num
+    atomic_write(WEATHER_FILE, f"{cond}\n{temp}{sym}  {label}\n{hi0}|{lo0}|{temp}\n")
+
+    lines = []
+    for i in range(min(5, len(times), len(codes), len(highs), len(lows))):
+        dcond, _ = wmo_to_cond(codes[i], True)
+        if i == 0:
+            dname = "Today"
+        else:
+            try:
+                dname = datetime.strptime(times[i], "%Y-%m-%d").strftime("%a")
+            except Exception:
+                dname = times[i]
+        lines.append(f"{dcond}|{dname}|{round(float(highs[i]))}|{round(float(lows[i]))}")
+    if lines:
+        atomic_write(FORECAST_FILE, "\n".join(lines) + "\n")
+
+    if sunrises and sunsets:
+        try:
+            sr_dt = datetime.strptime(sunrises[0], "%Y-%m-%dT%H:%M")
+            ss_dt = datetime.strptime(sunsets[0], "%Y-%m-%dT%H:%M")
+            atomic_write(
+                SUN_FILE,
+                f"{int(sr_dt.timestamp())}|{int(ss_dt.timestamp())}|{sr_dt.strftime('%H:%M')}|{ss_dt.strftime('%H:%M')}\n",
+            )
+        except Exception:
+            pass
+    return True
 
 
 def weather_loop():
@@ -1556,8 +1561,8 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
         if path == "/api/state":
             with config_lock:
                 cfg_copy = json.loads(json.dumps(config))
+                weather_txt = Path(WEATHER_FILE).read_text().splitlines() if os.path.exists(WEATHER_FILE) else []
             sp_st = spotify_snapshot
-            weather_txt = Path(WEATHER_FILE).read_text().splitlines() if os.path.exists(WEATHER_FILE) else []
             with alarm_lock:
                 runtime = dict(alarm_runtime)
             probs = runtime["math_problems"]
@@ -1824,6 +1829,9 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
                     candidate["weather_opt_in"] = False
                     weather_changed = True
                 save_config_locked(candidate)
+                if body.get("weather_off") is True:
+                    for path in (WEATHER_FILE, FORECAST_FILE, SUN_FILE):
+                        Path(path).unlink(missing_ok=True)
             if weather_changed:
                 weather_refresh.set()
             self.send_json({"ok": True})

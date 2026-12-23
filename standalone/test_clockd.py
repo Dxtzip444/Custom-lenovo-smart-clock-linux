@@ -348,6 +348,19 @@ class TestClock(unittest.TestCase):
         self.assertFalse(d.fetch_weather_once())
         d.http_json.assert_not_called()
 
+    def test_weather_off_discards_cache_and_in_flight_response(self):
+        self.request("settings", {"location": {"lat": 15, "lon": 10, "city": "Test"}})
+        paths = [Path(p) for p in (d.WEATHER_FILE, d.FORECAST_FILE, d.SUN_FILE)]
+        for path in paths:
+            path.write_text("old")
+        def response(*args, **kwargs):
+            self.request("settings", {"weather_off": True})
+            return 200, {"current": {"temperature_2m": 19, "weather_code": 0}}
+        self.replace("http_json", response)
+        self.assertFalse(d.fetch_weather_once())
+        self.assertFalse(any(path.exists() for path in paths))
+        self.assertEqual(self.request("state")["weather"], [])
+
     def test_log_limit(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "clockd.log"

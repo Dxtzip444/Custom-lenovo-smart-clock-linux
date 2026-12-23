@@ -271,10 +271,13 @@ static void settings(int tab)
 		text_at(wifi, semi(25), AMB, *cur_ip ? "Change network  " LV_SYMBOL_RIGHT
 						    : "Join a network  " LV_SYMBOL_RIGHT,
 			LV_ALIGN_RIGHT_MID, -24, 0);
-		title(page, 34, 182, 730, "Connect your phone on the same Wi-Fi", 25, W_);
+		bool offline = access(HARDWARE_DIR "firewall-failed", F_OK) == 0;
+		title(page, 34, 182, 730, offline ? "Firewall failed. Check time before using alarms."
+						    : "Connect your phone on the same Wi-Fi", 25, W_);
 		char url[128];
 		snprintf(url, sizeof url, "https://%s:8443", cur_ip);
-		title(page, 34, 216, 730, *cur_ip ? url : "Join Wi-Fi to see the clock’s address", 32, AMB);
+		title(page, 34, 216, 730, offline ? "Network disabled" :
+		      *cur_ip ? url : "Join Wi-Fi to see the clock’s address", 32, AMB);
 		lv_obj_t *pair = box(page, 24, 268, 752, 72, CARD, 20);
 		title(pair, 20, 19, 410, "Phone pairing code", 28, W_);
 		text_at(pair, semi(38), AMB, pair_code, LV_ALIGN_RIGHT_MID, -24, 0);
