@@ -531,8 +531,8 @@ static void render_face(void)
 	int h = time_12h ? ((tm_now.tm_hour + 11) % 12 + 1) : tm_now.tm_hour;
 	snprintf(hour, sizeof hour, "%02d", h);
 	snprintf(mins, sizeof mins, "%02d", tm_now.tm_min);
-	snprintf(four, sizeof four, "%02d%02d", h, tm_now.tm_min);
-	changing = changing && strcmp(old, four);
+	snprintf(four, sizeof four, "%02d%02d%s", h, tm_now.tm_min, time_12h ? "h" : "");
+	changing = changing && strncmp(old, four, 4);
 	COPY(fx.was, changing || fx_now() - fx_changed < 5 ? fx.was : four);
 	if (changing) {
 		COPY(fx.was, old);

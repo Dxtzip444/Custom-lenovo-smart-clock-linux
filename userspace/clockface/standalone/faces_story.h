@@ -376,22 +376,22 @@ static void halo_step(void)
 	uint32_t c = halo_color(k, fx.celsius, fx.dark_sky), hot = fx_mix(c, 0xffffff, .72f);
 	float t = fx.t, bolt = flash(), bead = fx.sec / 60 * (PW + 40) - 20, wave = fx.since < 2.4f ? fx.since * 560 - 120 : -999,
 	      restless = k == WK_WIND ? 1 : k == WK_STORM ? .8f : thick ? .5f : .32f, pace = .10f + fx.wind * .006f;
-	if (bolt > .02f) { /* lightning below the clouds, seen from above */
-		int n = t / 6;
-		float x = 120 + h2(n, 6) * 560;
-		fx_glow(x, edge[(int)x] + 70, 120, 0x8f86ff, .5f * bolt);
-		fx_glow(x + 40, edge[(int)x] + 46, 46, 0xe6e2ff, .5f * bolt);
-	}
 	struct {
 		uint32_t c;
-		char now[4], old[4];
-	} key = {c, {fx.now[0], fx.now[1], fx.now[2], fx.now[3]}, {0}};
+		char now[5], old[4], pad[3];
+	} key = {c, {fx.now[0], fx.now[1], fx.now[2], fx.now[3], fx.now[4]}, {0}, {0}};
 	bool turning = fx.since < 1.8f;
 	if (turning)
 		memcpy(key.old, fx.was, 4);
 	if (fx_layer(&key, sizeof key)) {
 		halo_digits(c, true, turning);
 		fx_layer_end();
+	}
+	if (bolt > .02f) { /* lightning below the clouds, seen from above */
+		int n = t / 6;
+		float x = 120 + h2(n, 6) * 560;
+		fx_glow(x, edge[(int)x] + 70, 120, 0x8f86ff, .5f * bolt);
+		fx_glow(x + 40, edge[(int)x] + 46, 46, 0xe6e2ff, .5f * bolt);
 	}
 	static float power[PW], inv[PW], bright[PW];
 	static uint32_t red[PW], green[PW], blue[PW];
@@ -624,7 +624,7 @@ static void shadow_digits(float bolt, bool drifts, bool solid)
 }
 static void shadow_step(void)
 {
-	static char built[5];
+	static char built[6];
 	static float built_day;
 	static enum wx_kind built_kind;
 	static bool built_dark;

@@ -223,19 +223,23 @@ static void board_fill(void)
 		board_add(*snooze_label ? "%s" : "Alarm %s", next_alarm_disp);
 	if (temp_ok)
 		board_add("High %d°   Low %d°", temp_hi, temp_lo);
+	time_t now = time(NULL);
 	int i = 0;
-	while (i < wx_hours.n && wx_hours.h[i].pop < 40)
+	while (i < wx_hours.n && (wx_hours.h[i].pop < 40 || wx_hours.h[i].t + 3600 <= now))
 		i++;
+	int dry = wx_hours.n ? (wx_hours.h[wx_hours.n - 1].t + 3600 - now) / 3600 : 0; /* hours that are known */
 	if (i < wx_hours.n) {
 		struct tm h = *localtime(&wx_hours.h[i].t);
 		strftime(hour, sizeof hour, time_12h ? "%l %p" : "%H:00", &h);
 		const char *what = kind_of(wx_hours.h[i].cond) == WK_SNOW ? "Snow" : "Rain";
-		if (i)
+		if (wx_hours.h[i].t > now)
 			board_add("%s around %s", what, hour + (*hour == ' '));
 		else
 			board_add("%s likely now", what);
-	} else if (wx_hours.n)
+	} else if (dry > 21)
 		board_add("Dry for the next day");
+	else if (dry > 1)
+		board_add("Dry for %d hours", dry);
 }
 static void flip_step(void)
 {

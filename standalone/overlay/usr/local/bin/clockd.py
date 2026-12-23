@@ -479,14 +479,15 @@ def wmo_to_cond(code, is_day=True):
 
 
 def publish_weather_details(cur, hourly, utc_offset):
-    """Wind, humidity and the next 24 hours for the animated faces. Optional: never fails the fetch."""
+    """Wind, humidity and the next 24 hours for the animated faces. Optional: never fails the fetch.
+    Details that did not come with this fetch are removed, not kept from the last one."""
     try:
         now = [round(float(cur[k])) for k in
                ("wind_speed_10m", "wind_direction_10m", "relative_humidity_2m", "cloud_cover")]
         # wind km/h | from, degrees | humidity % | cloud cover %
         atomic_write(WX_NOW_FILE, "|".join(map(str, now)) + "\n")
     except Exception:
-        pass
+        Path(WX_NOW_FILE).unlink(missing_ok=True)
     try:
         rows = []
         for when, code, is_day, temp, pop, wind in list(zip(
@@ -496,10 +497,11 @@ def publish_weather_details(cur, hourly, utc_offset):
             # epoch | condition | temp | chance of rain % | wind km/h
             rows.append(f"{stamp}|{wmo_to_cond(code, bool(is_day))[0]}|{round(float(temp))}"
                         f"|{round(float(pop or 0))}|{round(float(wind))}")
-        if rows:
-            atomic_write(HOURLY_FILE, "\n".join(rows) + "\n")
+        if not rows:
+            raise ValueError("no hours")
+        atomic_write(HOURLY_FILE, "\n".join(rows) + "\n")
     except Exception:
-        pass
+        Path(HOURLY_FILE).unlink(missing_ok=True)
 
 
 def fetch_weather_once():
@@ -1858,7 +1860,7 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
                     candidate["weather_opt_in"] = False
                     weather_changed = True
                 save_config_locked(candidate)
-                if body.get("weather_off") is True:
+                if weather_changed:  # another place or unit: what is on the clock is wrong now
                     for path in (WEATHER_FILE, FORECAST_FILE, SUN_FILE, HOURLY_FILE, WX_NOW_FILE):
                         Path(path).unlink(missing_ok=True)
             if weather_changed:

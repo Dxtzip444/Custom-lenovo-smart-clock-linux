@@ -27,7 +27,8 @@ static struct {
 	float t, dt;	/* the same, wrapped every 2 hours so sinf() stays smooth */
 	float sec;	/* 0..60, second of the minute with fraction */
 	float since;	/* seconds since the digits changed, large when they did not just change */
-	char was[5], now[5]; /* "HHMM" before and after the change, in the 12/24 h format */
+	/* "HHMM" before and after the change. An "h" follows on a 12 h clock: it hides the leading zero. */
+	char was[6], now[6];
 	enum wx_kind kind;   /* WK_NONE when the weather is unknown or scenes are off */
 	bool dark_sky;	     /* sun is down */
 	float day;	     /* 0 sunrise .. 1 sunset, or 0 sunset .. 1 sunrise in the dark */
@@ -107,14 +108,12 @@ static inline float ease_back(float x)
 }
 
 /* ---- Pixels ------------------------------------------------------------------------------ */
-static void fx_mark(int x1, int y1, int x2, int y2)
+static void fx_mark(float left, float top, float right, float bottom) /* rounds outwards */
 {
-	x1 = LV_MAX(x1, 0) / FX_T;
-	y1 = LV_MAX(y1, 0) / FX_T;
-	if (x2 < 0 || y2 < 0)
+	if (right < 0 || bottom < 0)
 		return;
-	x2 = LV_MIN(x2, PW - 1) / FX_T;
-	y2 = LV_MIN(y2, PH - 1) / FX_T;
+	int x1 = LV_MAX((int)floorf(left), 0) / FX_T, y1 = LV_MAX((int)floorf(top), 0) / FX_T,
+	    x2 = LV_MIN((int)ceilf(right), PW - 1) / FX_T, y2 = LV_MIN((int)ceilf(bottom), PH - 1) / FX_T;
 	for (int y = y1; y <= y2; y++)
 		for (int x = x1; x <= x2; x++)
 			fx_new[y][x] = 1;

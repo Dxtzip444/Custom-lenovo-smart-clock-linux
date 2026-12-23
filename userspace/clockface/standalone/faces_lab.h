@@ -103,6 +103,10 @@ static const uint8_t *tank_edges(const struct glyph *g)
 		free(seen[k].edge);
 		seen[k].g = g;
 		seen[k].edge = malloc(g->w * g->h + 1);
+		if (!seen[k].edge) {
+			seen[k].g = NULL;
+			return NULL; /* flat digits, until there is memory */
+		}
 		for (int j = 0; j < g->h; j++)
 			for (int i = 0; i < g->w; i++)
 				seen[k].edge[j * g->w + i] = !glyph_at(g, i - 4, j - 4) ? 1 : !glyph_at(g, i + 5, j + 5) ? 2 : 0;
@@ -125,7 +129,7 @@ static void tank_digit(const struct glyph *g, float pen, float drop, uint32_t hi
 		int y = Y + j;
 		uint32_t glass = fx_mix(fx_mix(0x8b9cb6, 0x465368, (float)j / g->h), 0xdfe6ff, lit),
 			 liquid = fx_mix(hi, lo, (y - TK_TOP) / 250.f);
-		const uint8_t *mask = g->a + j * g->w, *edge = edges + j * g->w;
+		const uint8_t *mask = g->a + j * g->w, *edge = edges ? edges + j * g->w : NULL;
 		uint32_t dry[] = {glass, fx_mix(glass, 0xffffff, .6f), fx_mix(glass, 0, .3f)},
 			 deep[] = {liquid, fx_mix(liquid, 0xffffff, .6f), fx_mix(liquid, 0, .3f)};
 		if (y < 0 || y >= PH)
@@ -134,11 +138,11 @@ static void tank_digit(const struct glyph *g, float pen, float drop, uint32_t hi
 			v4u ink = {0}, a = {0};
 			int x = X + i, n = LV_MIN(4, g->w - i);
 			for (int q = 0; q < n; q++) {
-				int m = mask[i + q], xx = x + q;
+				int m = mask[i + q], xx = x + q, side = edge ? edge[i + q] : 0;
 				if (!m || (unsigned)xx >= PW)
 					continue;
 				float d = y - tk_surf[xx] - drop;
-				uint32_t c = dry[edge[i + q]];
+				uint32_t c = dry[side];
 				if (d <= 0 && part == TK_LIQUID)
 					continue;
 				if (d > 0 && part != TK_GLASS) {
@@ -146,12 +150,12 @@ static void tank_digit(const struct glyph *g, float pen, float drop, uint32_t hi
 					float w = 0;
 					if (sun && !surface) /* caustics */
 						w = sinf(xx * .045f + y * .03f + fx.t * .9f) * sinf(xx * .021f - y * .05f - fx.t * .6f);
-					c = deep[edge[i + q]];
+					c = deep[side];
 					if (surface || w > .45f) {
 						c = surface ? fx_mix(ice ? 0xf4fbff : 0xffffff, liquid, ice ? d / 13 : .25f + d / 4)
 							    : fx_mix(liquid, 0xffffff, (w - .45f) * .7f);
-						if (edge[i + q])
-							c = edge[i + q] == 1 ? fx_mix(c, 0xffffff, .6f) : fx_mix(c, 0, .3f);
+						if (side)
+							c = side == 1 ? fx_mix(c, 0xffffff, .6f) : fx_mix(c, 0, .3f);
 					}
 				}
 				ink[q] = c;
@@ -194,7 +198,7 @@ static void tank_step(void)
 			     amp * .5f * sinf(x * .047f - fx.t * 3.3f);
 	/* glass stays, unless it is being filled or lit up by lightning */
 	bool busy[4];
-	int key[6] = {lit * 32, fx.kind == WK_SNOW};
+	int key[7] = {lit * 32, fx.kind == WK_SNOW, [6] = fx.now[4]};
 	for (int k = 0; k < 4; k++) {
 		busy[k] = fx.was[k] != fx.now[k] && fx.since - (3 - k) * .15f < 1.7f;
 		key[k + 2] = busy[k] ? 0 : fx.now[k];
@@ -286,7 +290,7 @@ static void pulse_paint(uint32_t *out, const struct sky_job *j)
 }
 static void pulse_step(void)
 {
-	static char shown[5];
+	static char shown[6];
 	static float goal[PL_N][PL_X], amp[PL_X], y[PL_N][PL_X];
 	static uint32_t col[PL_X];
 	if (strcmp(shown, fx.now) || fx.clock < .1) {
@@ -474,7 +478,7 @@ static void swarm_targets(void)
 }
 static void swarm_step(void)
 {
-	static char shown[5];
+	static char shown[6];
 	static uint8_t dot[3][4][15][20]; /* once for each x & 3, so that fx_row() finds whole groups */
 	if (!dot[0][0][7][7])
 		for (int s = 0; s < 12; s++)
@@ -507,7 +511,7 @@ static void swarm_step(void)
 	float gust = fx.wind * (1 + .8f * sinf(fx.t * .5f) + .5f * sinf(fx.t * 1.3f)), bolt = flash();
 	struct slots s = slots("ExtraBold", 300, fx.now, 180, 34, 400);
 	bool settled = fx.since > 2.4f;
-	int key[] = {settled ? look[1] : 0, fx.now[0], fx.now[1], fx.now[2], fx.now[3]};
+	int key[] = {settled ? look[1] : 0, fx.now[0], fx.now[1], fx.now[2], fx.now[3], fx.now[4]};
 	bool draw = fx_layer(key, settled ? sizeof key : sizeof *key);
 	for (int pass = 0; pass < 2; pass++) {
 		for (int k = 0; k < 4 && (pass ? !settled : draw && settled); k++)

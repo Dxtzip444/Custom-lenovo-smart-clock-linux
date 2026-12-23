@@ -62,8 +62,10 @@ HOSTCC ?= cc
 .PHONY: standalone
 
 # Exercise real LVGL pointer events without using the framebuffer or a network.
-test-standalone: $(OUT)/touch-test
-	$(AARCH64_RUNNER) $<
+# Four parts, which make -j runs side by side.
+test-standalone: touch-part-0 touch-part-1 touch-part-2 touch-part-3
+touch-part-%: $(OUT)/touch-test
+	$(AARCH64_RUNNER) $< $*
 
 $(OUT)/touch-test: $(OUT)/touch-test.o $(OUT)/liblvgl.a
 	$(CXX) -o $@ $^ $(LDFLAGS) -lpthread

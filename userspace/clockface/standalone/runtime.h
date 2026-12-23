@@ -330,17 +330,25 @@ static void read_settings(void)
 	if (view == STYLE || view == SYSTEM || view == GALLERY)
 		settings(view);
 }
+static bool weather_old(const char *path)
+{
+	struct stat st;
+	return stat(path, &st) || time(NULL) - st.st_mtime > WEATHER_MAX_AGE;
+}
 static void read_weather(void)
 {
 	static struct timespec last, sun, fc, now, hours;
-	struct stat st;
 	if (sunrise && access(RUNTIME_DIR "sun", F_OK) != 0) {
 		sunrise = sunset = 0;
 		dirty = true;
 	}
 	if (!lv_obj_is_hidden(forecast_panel) && fc.tv_sec && access(FORECAST_FILE, F_OK) != 0)
 		hide_forecast(NULL);
-	if (file_changed(RUNTIME_DIR "wx_now", &now)) {
+	if (weather_old(RUNTIME_DIR "wx_now")) {
+		dirty |= wx_now.ok;
+		wx_now.ok = false;
+		now.tv_sec = 0;
+	} else if (file_changed(RUNTIME_DIR "wx_now", &now)) {
 		FILE *f = fopen(RUNTIME_DIR "wx_now", "r");
 		if (f) {
 			wx_now.ok = fscanf(f, "%d|%d|%d|%d", &wx_now.wind, &wx_now.wind_dir, &wx_now.humidity,
@@ -350,7 +358,10 @@ static void read_weather(void)
 			dirty = true;
 		}
 	}
-	if (file_changed(RUNTIME_DIR "hourly", &hours)) {
+	if (weather_old(RUNTIME_DIR "hourly")) {
+		dirty |= wx_hours.n > 0;
+		wx_hours.n = hours.tv_sec = 0;
+	} else if (file_changed(RUNTIME_DIR "hourly", &hours)) {
 		FILE *f = fopen(RUNTIME_DIR "hourly", "r");
 		int n = 0;
 		if (f) {
@@ -385,7 +396,7 @@ static void read_weather(void)
 	}
 	if (file_changed(FORECAST_FILE, &fc) && !lv_obj_is_hidden(forecast_panel))
 		open_forecast();
-	if (stat(WEATHER_FILE, &st) || time(NULL) - st.st_mtime > WEATHER_MAX_AGE) {
+	if (weather_old(WEATHER_FILE)) {
 		if (*w_cond) {
 			*w_cond = *w_text = *hi_lo = *temperature = 0;
 			temp_ok = wx_now.ok = false;

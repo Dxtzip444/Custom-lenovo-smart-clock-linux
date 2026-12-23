@@ -577,10 +577,26 @@ class TestClock(unittest.TestCase):
         # Midnight at UTC+1 is 23:00 UTC the day before.
         self.assertEqual(rows[0], "1767222000|snowy|-2|0|9")
         self.assertEqual(rows[1], "1767225600|snowy|-2|55|9")
-        before = Path(d.HOURLY_FILE).read_text()
-        d.publish_weather_details({}, {"time": ["nonsense"]}, None)
-        d.publish_weather_details({k: float("inf") for k in now}, {**hourly, "temperature_2m": [float("inf")] * hours}, 0)
-        self.assertEqual(Path(d.HOURLY_FILE).read_text(), before)
+        # Without valid details the old ones go, each file on its own.
+        d.publish_weather_details(now, {"time": ["nonsense"]}, None)
+        self.assertTrue(Path(d.WX_NOW_FILE).exists())
+        self.assertFalse(Path(d.HOURLY_FILE).exists())
+        d.publish_weather_details({k: float("inf") for k in now}, hourly, 0)
+        self.assertFalse(Path(d.WX_NOW_FILE).exists())
+        self.assertTrue(Path(d.HOURLY_FILE).exists())
+        d.publish_weather_details(now, {**hourly, "temperature_2m": [float("inf")] * hours}, 0)
+        d.publish_weather_details({}, {}, 0)
+        self.assertFalse(Path(d.WX_NOW_FILE).exists() or Path(d.HOURLY_FILE).exists())
+
+    def test_new_place_or_unit_discards_weather(self):
+        files = [Path(p) for p in (d.WEATHER_FILE, d.FORECAST_FILE, d.SUN_FILE, d.HOURLY_FILE, d.WX_NOW_FILE)]
+        unit = "C" if d.config["temp_unit"] == "F" else "F"
+        for body, kept in (({"temp_unit": d.config["temp_unit"]}, True), ({"temp_unit": unit}, False),
+                           ({"location": {"city": "Oslo", "lat": 59.91, "lon": 10.75}}, False)):
+            for file in files:
+                file.write_text("old")
+            self.request("settings", body)
+            self.assertEqual([f.exists() for f in files], [kept] * len(files), body)
 
 
 if __name__ == "__main__":
