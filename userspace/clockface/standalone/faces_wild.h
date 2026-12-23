@@ -70,6 +70,11 @@ static void face_horizon(uint32_t *out, const struct sky *k, float frac, int moo
 			continue;
 		p_disc(x, y, done ? 2.6f : 1.8f, hx(0xffffff), done ? .85f : .32f);
 	}
+	if (shade > 0)
+		for (int y = 0; y < HZ; y++)
+			for (int x = 0; x < PW; x++)
+				p_over(x, y, mulc(hx(k->s[1].c), .55f),
+				       fminf(shade, smooth(95, 160, y) * (1 - smooth(296, 344, y)) * shade));
 	if (moon)
 		p_moon(sx, sy, 27, phase, 1);
 	else {
@@ -109,11 +114,6 @@ static void face_horizon(uint32_t *out, const struct sky *k, float frac, int moo
 		}
 	for (int x = 0; x < PW; x++)
 		p_glow(x, HZ, hx(k->glow), .35f * k->glow_a);
-	if (shade > 0)
-		for (int y = 0; y < HZ; y++)
-			for (int x = 0; x < PW; x++)
-				p_over(x, y, mulc(hx(k->s[1].c), .55f),
-				       fminf(shade, smooth(95, 160, y) * (1 - smooth(296, 344, y)) * shade));
 	paint_flush(out);
 }
 

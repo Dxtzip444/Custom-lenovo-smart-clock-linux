@@ -1,6 +1,6 @@
 /* Ringing has priority over every other surface, including a new Spotify track. */
 static int problem_index, problem_total, snoozes;
-static char problem[96], answer[4], snooze_label[48];
+static char problem[96], answer[4];
 static bool solving, answer_pending;
 static lv_obj_t *entered, *feedback, *ring_clock;
 static uint32_t last_key;
@@ -332,7 +332,7 @@ static void read_settings(void)
 }
 static void read_weather(void)
 {
-	static struct timespec last, sun, fc;
+	static struct timespec last, sun, fc, now, hours;
 	struct stat st;
 	if (sunrise && access(RUNTIME_DIR "sun", F_OK) != 0) {
 		sunrise = sunset = 0;
@@ -340,6 +340,37 @@ static void read_weather(void)
 	}
 	if (!lv_obj_is_hidden(forecast_panel) && fc.tv_sec && access(FORECAST_FILE, F_OK) != 0)
 		hide_forecast(NULL);
+	if (file_changed(RUNTIME_DIR "wx_now", &now)) {
+		FILE *f = fopen(RUNTIME_DIR "wx_now", "r");
+		if (f) {
+			wx_now.ok = fscanf(f, "%d|%d|%d|%d", &wx_now.wind, &wx_now.wind_dir, &wx_now.humidity,
+					   &wx_now.cloud) == 4;
+			wx_now.wind = LV_CLAMP(0, wx_now.wind, 250);
+			fclose(f);
+			dirty = true;
+		}
+	}
+	if (file_changed(RUNTIME_DIR "hourly", &hours)) {
+		FILE *f = fopen(RUNTIME_DIR "hourly", "r");
+		int n = 0;
+		if (f) {
+			long t;
+			while (n < 24 && fscanf(f, "%ld|%23[^|]|%d|%d|%d\n", &t, wx_hours.h[n].cond,
+						&wx_hours.h[n].temp, &wx_hours.h[n].pop,
+						&wx_hours.h[n].wind) == 5) {
+				if (t < 0 || t > 4102444800) /* the year 2100 */
+					continue;
+				wx_hours.h[n].t = t;
+				wx_hours.h[n].temp = LV_CLAMP(-99, wx_hours.h[n].temp, 150);
+				wx_hours.h[n].pop = LV_CLAMP(0, wx_hours.h[n].pop, 100);
+				wx_hours.h[n].wind = LV_CLAMP(0, wx_hours.h[n].wind, 250);
+				n++;
+			}
+			fclose(f);
+			wx_hours.n = n;
+			dirty = true;
+		}
+	}
 	if (file_changed(RUNTIME_DIR "sun", &sun)) {
 		FILE *f = fopen(RUNTIME_DIR "sun", "r");
 		long rise, set;
@@ -357,6 +388,8 @@ static void read_weather(void)
 	if (stat(WEATHER_FILE, &st) || time(NULL) - st.st_mtime > WEATHER_MAX_AGE) {
 		if (*w_cond) {
 			*w_cond = *w_text = *hi_lo = *temperature = 0;
+			temp_ok = wx_now.ok = false;
+			wx_hours.n = 0;
 			dirty = true;
 		}
 		return;
@@ -372,6 +405,10 @@ static void read_weather(void)
 		w_text[strcspn(w_text, "\r\n")] = 0;
 		if (fscanf(f, "%d|%d|%d", &hi, &lo, &t) == 3) {
 			snprintf(temperature, sizeof temperature, "%d°", t);
+			temp_now = t;
+			temp_hi = hi;
+			temp_lo = lo;
+			temp_ok = true;
 			snprintf(hi_lo, sizeof hi_lo, "H %d°  L %d°", hi, lo);
 		}
 		dirty = true;

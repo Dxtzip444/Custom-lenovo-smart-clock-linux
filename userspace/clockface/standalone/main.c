@@ -76,24 +76,52 @@ enum face_id {
 	FACE_ORBIT,
 	FACE_WORDS,
 	FACE_NIXIE,
+	FACE_TANK,
+	FACE_PULSE,
+	FACE_SWARM,
+	FACE_TOWN,
+	FACE_HALO,
+	FACE_SHADOW,
+	FACE_KOI,
+	FACE_AIRMAIL,
+	FACE_BLOOM,
+	FACE_SIGNAL,
+	FACE_KINDLING,
 	N_FACES
 };
 static const struct {
-	const char *id;
-	const char *name;
+	const char *id, *name, *tag; /* tag: short label in the gallery */
 } face_defs[N_FACES] = {
-    {"standby_bold", "StandBy Bold"},
-    {"standby_night", "StandBy Night"},
-    {"watch_modular", "Watch Modular"},
-    {"numerals_duo", "Numerals Duo"},
-    {"watch_analog", "Watch Analog"},
-    {"classic", "Classic Clean"},
-    {"float", "Float"},
-    {"flip", "Flip"},
-    {"horizon", "Horizon"},
-    {"orbit", "Orbit"},
-    {"words", "Words"},
-    {"nixie", "Nixie"},
+    {"standby_bold", "StandBy Bold", "Bold"},
+    {"standby_night", "StandBy Night", "Night"},
+    {"watch_modular", "Watch Modular", "Modular"},
+    {"numerals_duo", "Numerals Duo", "Duo"},
+    {"watch_analog", "Watch Analog", "Analog"},
+    {"classic", "Classic Clean", "Classic"},
+    {"float", "Float", "Float"},
+    {"flip", "Flip", "Flip"},
+    {"horizon", "Horizon", "Horizon"},
+    {"orbit", "Orbit", "Orbit"},
+    {"words", "Words", "Words"},
+    {"nixie", "Nixie", "Nixie"},
+    {"tank", "Tank", "Tank"},
+    {"pulse", "Pulse", "Pulse"},
+    {"swarm", "Swarm", "Swarm"},
+    {"town", "Pixel Town", "Town"},
+    {"halo", "Halo", "Halo"},
+    {"shadow", "Long Shadow", "Shadow"},
+    {"koi", "Koi", "Koi"},
+    {"airmail", "Airmail", "Airmail"},
+    {"bloom", "Bloom", "Bloom"},
+    {"signal", "Signal", "Signal"},
+    {"kindling", "Kindling", "Kindling"},
+};
+/* gallery order, on the clock. web_ui.html keeps the same order */
+static const uint8_t gallery_order[N_FACES] = {
+    FACE_HALO,	FACE_SHADOW,	   FACE_SIGNAL,	       FACE_SWARM,	  FACE_KOI,	FACE_TANK,
+    FACE_PULSE, FACE_KINDLING,	   FACE_AIRMAIL,       FACE_BLOOM,	  FACE_TOWN,
+    FACE_FLIP,	FACE_HORIZON,	   FACE_ORBIT,	       FACE_WORDS,	  FACE_NIXIE,	FACE_STANDBY_BOLD,
+    FACE_FLOAT, FACE_NUMERALS_DUO, FACE_WATCH_MODULAR, FACE_WATCH_ANALOG, FACE_CLASSIC, FACE_STANDBY_NIGHT,
 };
 
 static const struct {
@@ -215,16 +243,18 @@ static lv_image_dsc_t ha_dsc[N_ICONS][2];
 static char w_cond[32] = "";
 static char w_text[96] = "";
 static char next_alarm_disp[64] = "";
+static char snooze_label[48];
 static char occurrence[24];
 static char alarm_state[32] = "idle";
 static char alarm_ring_label[64] = "";
 
-#include "wx_engine.h"
-#include "wx_scenes.h"
-#include "faces_wild.h"
 #ifndef ART_DIR
 #define ART_DIR "/usr/local/share/clock/"
 #endif
+#include "wx_engine.h"
+#include "fx.h"
+#include "wx_scenes.h"
+#include "faces_wild.h"
 #define W_ 0xf5f5f7
 #define G_ 0xaaaab3
 #define AMB 0xff9f0a
@@ -458,38 +488,90 @@ static void http_get_async(int kind, const char *path)
 {
 	page_request(kind, path, NULL);
 }
+#ifndef FX_CLOCK /* the preview brings its own time */
 static uint32_t tick_ms(void)
 {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
+#endif
 
 static uint32_t night_lut[256];
+/* The panel is mounted sideways, with red and blue the other way around: turn 4x4 pixels at a time. */
 static void push_fb(int x1, int y1, int x2, int y2)
 {
-	for (int x = x1; x <= x2; x++) {
-		uint32_t *row = (uint32_t *)(fb + (size_t)x * fix.line_length);
-		for (int y = y2; y >= y1; y--) {
-			uint32_t s = wx_work[y * PW + x];
-			if (night && strcmp(alarm_state, "ringing"))
-				s = night_lut[(77 * (s >> 16 & 255) + 150 * (s >> 8 & 255) +
-					       29 * (s & 255)) >>
-					      8];
-			row[var.xres - 1 - y] =
-			    0xff000000 | (s & 0xff00) | ((s >> 16) & 255) | ((s & 255) << 16);
-		}
+	bool red = night && strcmp(alarm_state, "ringing");
+	if (!red) {
+		x1 &= ~3;
+		y1 &= ~3;
+		for (int by = y1; by <= y2; by += 16) /* one cache line per row of the panel */
+			for (int x = x1; x <= x2; x += 4) {
+				if (!(x & 15))
+					for (int y = by; y < by + 16; y++)
+						__builtin_prefetch((void *)((uintptr_t)wx_work + (y * PW + x + 32) * 4));
+				uint32_t *to = (uint32_t *)(fb + (size_t)x * fix.line_length) + var.xres;
+				for (int y = by; y < by + 16 && y <= y2; y += 4) {
+					const uint32_t *s = &wx_work[y * PW + x];
+					v4u a = *(const v4u *)(s + 3 * PW), b = *(const v4u *)(s + 2 * PW),
+					    c = *(const v4u *)(s + PW), d = *(const v4u *)s,
+					    ac = __builtin_shuffle(a, c, (v4u){0, 4, 1, 5}),
+					    bd = __builtin_shuffle(b, d, (v4u){0, 4, 1, 5}),
+					    AC = __builtin_shuffle(a, c, (v4u){2, 6, 3, 7}),
+					    BD = __builtin_shuffle(b, d, (v4u){2, 6, 3, 7}),
+					    row[] = {__builtin_shuffle(ac, bd, (v4u){0, 4, 1, 5}),
+						     __builtin_shuffle(ac, bd, (v4u){2, 6, 3, 7}),
+						     __builtin_shuffle(AC, BD, (v4u){0, 4, 1, 5}),
+						     __builtin_shuffle(AC, BD, (v4u){2, 6, 3, 7})};
+					for (int i = 0; i < 4; i++)
+						*(v4u *)((char *)(to - y - 4) + i * fix.line_length) =
+						    0xff000000u | (row[i] & 0xff00) | (row[i] >> 16 & 255) |
+						    (row[i] & 255) << 16;
+				}
+			}
+		return;
 	}
+	for (int bx = x1; bx <= x2; bx += 32)
+		for (int by = y1; by <= y2; by += 32)
+			for (int x = bx; x <= LV_MIN(bx + 31, x2); x++) {
+				uint32_t *row = (uint32_t *)(fb + (size_t)x * fix.line_length);
+				for (int y = by; y <= LV_MIN(by + 31, y2); y++) {
+					uint32_t s = wx_work[y * PW + x];
+					s = night_lut[(77 * (s >> 16 & 255) + 150 * (s >> 8 & 255) +
+							       29 * (s & 255)) >>
+							      8];
+					row[var.xres - 1 - y] =
+					    0xff000000 | (s & 0xff00) | ((s >> 16) & 255) | ((s & 255) << 16);
+				}
+			}
 }
+static void fx_redraw(void);
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
 	int w = lv_area_get_width(a);
 	for (int y = a->y1; y <= a->y2; y++)
 		memcpy(wx_comp + y * PW + a->x1, px + (y - a->y1) * w * 4, w * 4);
+	for (int y = a->y1; y <= a->y2; y++)
+		memcpy(wx_lv + y * PW + a->x1, px + (y - a->y1) * w * 4, w * 4);
+	fx_drawn(a->x1, a->y1, a->x2, a->y2);
 	const lv_area_t digits = {12, 42, 787, 320};
 	wx_on_flush(a->x1, a->y1, a->x2, a->y2, wx_scene == WX_RAIN ? &digits : NULL);
-	push_fb(a->x1, a->y1, a->x2, a->y2);
+	/*
+	 * An animated face shows LVGL's part and its own in the same frame, so nothing blinks. While it
+	 * moves, step_scene() draws that frame anyway: an extra one per tick of the weather icon would
+	 * double the work and make the motion uneven.
+	 */
+	bool hold = fx_live && home_visible(), soon = hold && motion && !night;
+	if (hold) {
+		for (int y = a->y1 / FX_T; y <= a->y2 / FX_T; y++)
+			memset(&fx_held[y][a->x1 / FX_T], 1, a->x2 / FX_T - a->x1 / FX_T + 1);
+	} else {
+		fx_show_held(push_fb);
+		push_fb(a->x1, a->y1, a->x2, a->y2);
+	}
 	if (lv_display_flush_is_last(d)) {
+		if (hold && !soon)
+			fx_redraw();
 		var.yoffset = 0;
 		ioctl(fb_fd, FBIOPAN_DISPLAY, &var);
 	}
@@ -1175,9 +1257,9 @@ static void poll_media_cb(lv_timer_t *t)
 	}
 
 	{
-		bool show_pill = media_active() && home_visible() && cur_face != FACE_WATCH_MODULAR &&
-				 cur_face != FACE_WATCH_ANALOG && cur_face != FACE_ORBIT &&
-				 cur_face != FACE_NIXIE && cur_face != FACE_WORDS &&
+		bool show_pill = media_active() && home_visible() && !face_ops[cur_face].layout &&
+				 cur_face != FACE_WATCH_MODULAR && cur_face != FACE_WATCH_ANALOG &&
+				 cur_face != FACE_ORBIT && cur_face != FACE_NIXIE && cur_face != FACE_WORDS &&
 				 cur_face != FACE_STANDBY_NIGHT;
 		if (foot)
 			lv_obj_set_hidden(foot, show_pill);

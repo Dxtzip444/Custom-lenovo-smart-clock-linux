@@ -1,0 +1,176 @@
+/*
+ * Render a face to image files, with the real LVGL, particle and framebuffer code.
+ *   preview OUT_DIR [face=pulse] [cond=rainy] [temp=72] [time=10:47:57] [frames=60] [step=66] ...
+ * Writes OUT_DIR/0000.ppm ... and prints the CPU time per frame. See tools/preview_faces.py.
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/time.h>
+#include <time.h>
+static double sim_now;
+static uint32_t sim_ms = 1000;
+static time_t sim_time(time_t *t)
+{
+	if (t)
+		*t = (time_t)sim_now;
+	return (time_t)sim_now;
+}
+static double fx_clock(void)
+{
+	return sim_now;
+}
+static uint32_t tick_ms(void)
+{
+	return sim_ms;
+}
+#define FX_CLOCK
+#define time(x) sim_time(x)
+#define HEADLESS_TEST
+#define RUNTIME_DIR "./"
+#define main device_main
+#include <string.h>
+static char *http_sync_req(const char *method, const char *path, const char *body)
+{
+	return strdup(strcmp(method, "GET") ? "{\"ok\": true}" : "DISCONNECTED\n");
+}
+#include "main.c"
+#undef main
+
+static void put(const char *name, const char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	FILE *f = fopen(name, "w");
+	vfprintf(f, fmt, ap);
+	va_end(ap);
+	fclose(f);
+	struct timespec ts[2] = {{sim_now, 0}, {sim_now, 0}};
+	utimensat(AT_FDCWD, name, ts, 0);
+}
+static void run(int ms)
+{
+	for (int i = 0; i < ms; i += 11) {
+		sim_ms += 11;
+		sim_now += .011;
+		lv_timer_handler();
+	}
+}
+static void shoot(const char *path)
+{
+	FILE *f = fopen(path, "wb");
+	static uint8_t rgb[PW * PH * 3];
+	for (int y = 0; y < PH; y++)
+		for (int x = 0; x < PW; x++)
+			memcpy(&rgb[(y * PW + x) * 3], fb + x * fix.line_length + (PH - 1 - y) * 4, 3);
+	fprintf(f, "P6 %d %d 255\n", PW, PH);
+	fwrite(rgb, 1, sizeof rgb, f);
+	fclose(f);
+}
+static const char *opt(int argc, char **argv, const char *key, const char *def)
+{
+	size_t n = strlen(key);
+	for (int i = 2; i < argc; i++)
+		if (!strncmp(argv[i], key, n) && argv[i][n] == '=')
+			return argv[i] + n + 1;
+	return def;
+}
+int main(int argc, char **argv)
+{
+#define OPT(k, d) opt(argc, argv, k, d)
+	if (argc < 2 || chdir(argv[1])) {
+		fprintf(stderr, "usage: preview EXISTING_OUT_DIR [key=value ...]\n");
+		return 1;
+	}
+	setenv("TZ", "UTC", 1);
+	int hh = 10, mm = 8, ss = 20, temp = atoi(OPT("temp", "72"));
+	sscanf(OPT("time", "10:08:20"), "%d:%d:%d", &hh, &mm, &ss);
+	struct tm day = {.tm_year = 126, .tm_mon = 5, .tm_mday = 16};
+	time_t midnight = timegm(&day);
+	int lead = atoi(OPT("lead", "1500")); /* simulated ms on screen before the first image */
+	sim_now = midnight + hh * 3600 + mm * 60 + ss - lead / 1000.;
+	const char *cond = OPT("cond", "partlycloudy");
+	static const char *labels[][2] = {{"sunny", "Clear"},	 {"clear", "Clear"},	  {"partly", "Partly cloudy"},
+					  {"cloudy", "Cloudy"}, {"fog", "Fog"},		  {"lightning", "Thunderstorm"},
+					  {"rainy", "Rain"},	 {"pouring", "Heavy rain"}, {"snowy", "Snow"}, {"windy", "Windy"}};
+	const char *label = cond;
+	for (int i = 0; i < 10 && label == cond; i++)
+		if (!strncmp(cond, labels[i][0], strlen(labels[i][0])))
+			label = labels[i][1];
+	put(WEATHER_FILE, "%s\n%d°F  %s\n%d|%d|%d\n", cond, temp, OPT("label", label), temp + 7, temp - 11, temp);
+	put("wx_now", "%s|230|60|40\n", OPT("wind", "14"));
+	FILE *f = fopen("hourly", "w");
+	static const char *later[] = {"sunny", "partlycloudy", "cloudy", "rainy", "rainy", "lightning-rainy",
+				      "cloudy", "clear-night"};
+	for (int i = 0; i < 24; i++)
+		fprintf(f, "%ld|%s|%d|%d|%d\n", (long)(sim_now / 3600) * 3600 + i * 3600,
+			i ? later[i / 3 % 8] : cond, temp + (int)(8 * sin(i / 3.8)), i >= 9 && i < 18 ? 70 : 5,
+			10 + i % 7);
+	fclose(f);
+	put("sun", "%ld|%ld|05:40|20:50\n", (long)midnight + 20400, (long)midnight + 75000);
+	put(FORECAST_FILE, "partlycloudy|Today|79|61\nrainy|Wed|74|60\nsunny|Thu|81|62\nsnowy|Fri|30|20\ncloudy|Sat|70|58\n");
+	put(ALARM_FILE, "state=idle\n");
+	put(ALARM_NEXT_FILE, "%s", OPT("alarm", "Wed 07:00\n"));
+	put(MEDIA_FILE, "state=%s\ntitle=Midnight City\nartist=M83\n", OPT("media", "idle"));
+	put(VOLUME_FILE, "50\n");
+	put("lux", "200\n");
+	put(UI_ALARMS_FILE, "1|1|7|0|Weekdays|sound|chime.wav|1|chime.wav||Morning|off|65|30\n");
+	put(UI_SOUNDS_FILE, "chime.wav\n");
+	put(UI_SETTINGS_FILE,
+	    "face=%s\naccent=%s\ntime_format=%s\nweather_bg=%s\nclock_anim=%s\nnight_mode_manual=%s\n"
+	    "icon_style=%s\nnumerals=%s\nsp_connected=1\n",
+	    OPT("face", "standby_bold"), OPT("accent", "#ff9f0a"), OPT("format", "12"), OPT("scene", "1"),
+	    OPT("motion", "1"), OPT("night", "0"), OPT("icons", "ha"), OPT("numerals", "arabic"));
+
+	bool bench = *OPT("bench", ""); /* time only, no images */
+	fix.line_length = PH * 4;
+	var.xres = PH;
+	fb_fd = -1;
+	if (bench) { /* the panel's third page: real framebuffer memory, but never on screen */
+		int dev = open("/dev/fb0", O_RDWR);
+		fb = dev < 0 ? MAP_FAILED
+			     : mmap(NULL, PW * fix.line_length, PROT_READ | PROT_WRITE, MAP_SHARED, dev,
+				    2 * PW * fix.line_length);
+	}
+	if (!bench || fb == MAP_FAILED)
+		fb = calloc(PW, fix.line_length);
+	static uint32_t buf[2][PW * DRAW_LINES];
+	lv_init();
+	lv_tick_set_cb(tick_ms);
+	init_ha_icons();
+	lv_display_t *d = lv_display_create(PW, PH);
+	lv_display_set_color_format(d, LV_COLOR_FORMAT_XRGB8888);
+	lv_display_set_buffers(d, buf[0], buf[1], sizeof buf[0], LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(d, flush_cb);
+	setup_ui();
+	if (*OPT("panel", "")) {
+		home();
+		if (strcmp(OPT("panel", ""), "brightness"))
+			settings(!strcmp(OPT("panel", ""), "style") ? STYLE : GALLERY);
+	}
+	for (int i = 0; i < 3000 && complete != requested; i++) /* the painter runs in real time */
+		usleep(2000);
+	run(lead);
+	if (!strcmp(OPT("panel", ""), "brightness")) {
+		open_brightness();
+		run(400);
+	}
+	int frames = atoi(OPT("frames", "1")), step = atoi(OPT("step", "66"));
+	struct timespec a, b;
+	double total = 0;
+	for (int i = 0; i < frames; i++) {
+		char name[32];
+		snprintf(name, sizeof name, "%04d.ppm", i);
+		if (!bench)
+			shoot(name);
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a);
+		run(step);
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b);
+		total += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
+		for (int k = 0; k < 3000 && complete != requested; k++)
+			usleep(2000);
+	}
+	printf("%s %s: %.2f ms CPU per %d ms\n", face_defs[cur_face].id, cond, total / frames, step);
+	fflush(stdout);
+	_exit(0);
+}

@@ -7,6 +7,29 @@
 #define main device_main
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/time.h>
+#include <time.h>
+/* Faces animate against the clock. Time only passes in advance(), so every run draws the same frames. */
+static uint32_t now_ms;
+static double wall = 1781604500; /* 2026-06-16 10:08:20 UTC */
+static double fx_clock(void)
+{
+	return wall;
+}
+static uint32_t tick_ms(void)
+{
+	return now_ms;
+}
+static time_t test_time(time_t *t)
+{
+	if (t)
+		*t = (time_t)wall;
+	return (time_t)wall;
+}
+#define FX_CLOCK
+#define time(x) test_time(x)
 static atomic_int stop_requests;
 static atomic_bool reject_answer;
 static atomic_int play_requests, joins;
@@ -43,22 +66,14 @@ static char *http_sync_req(const char *method, const char *path, const char *bod
 #include "main.c"
 #undef main
 
-static uint32_t now_ms;
 static lv_indev_data_t pointer;
-static uint32_t simulated_clock(void)
-{
-	return now_ms;
-}
 static void advance(unsigned ms)
 {
 	for (unsigned n = 0; n < ms; n += 20) {
 		now_ms += 20;
+		wall += .02;
 		lv_timer_handler();
 	}
-}
-static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
-{
-	lv_display_flush_ready(d);
 }
 static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -180,6 +195,116 @@ static void test_wifi(void)
 	wait_wifi(SYSTEM);
 	assert(joins == 2 && !strcmp(cur_ip, "192.0.2.4"));
 }
+static long glow(void) /* of the part of the screen above the brightness panel */
+{
+	long sum = 0;
+	for (int x = 0; x < PW; x++)
+		for (int y = 0; y < 264; y++) {
+			uint32_t c = ((uint32_t *)(fb + (size_t)x * fix.line_length))[PH - 1 - y];
+			sum += (c & 255) + (c >> 8 & 255) + (c >> 16 & 255);
+		}
+	return sum;
+}
+static void check_shown(void) /* everything that was drawn has reached the panel */
+{
+	fx_redraw();
+	for (int y = 0; y < PH; y++)
+		for (int x = 0; x < PW; x++) {
+			uint32_t c = wx_work[y * PW + x], p = ((uint32_t *)(fb + (size_t)x * fix.line_length))[PH - 1 - y];
+			assert((p & 0xffffff) == ((c & 0xff00) | (c >> 16 & 255) | (c & 255) << 16));
+		}
+}
+static void sky(const char *cond, const char *temps, const char *now, const char *hours)
+{
+	static double stamp = 1781604500; /* a new time for every version of the files */
+	char text[128];
+	snprintf(text, sizeof text, "%s\n%s\n", cond, temps);
+	fixture(WEATHER_FILE, text);
+	fixture(RUNTIME_DIR "wx_now", now);
+	fixture(RUNTIME_DIR "hourly", hours);
+	stamp = LV_MAX(stamp + 1, wall);
+	struct timespec at[2] = {{stamp}, {stamp}};
+	assert(!utimensat(AT_FDCWD, WEATHER_FILE, at, 0) && !utimensat(AT_FDCWD, RUNTIME_DIR "hourly", at, 0) &&
+	       !utimensat(AT_FDCWD, RUNTIME_DIR "wx_now", at, 0));
+	read_weather();
+	assert(!strcmp(w_cond, cond) && temp_ok);
+}
+static void show_face(int f, double second)
+{
+	cur_face = f;
+	wall = ceil(wall / 60) * 60 + second;
+	tm_now = *localtime(&(time_t){time(NULL)});
+	memset(fb, 0, PW * fix.line_length);
+	render_face();
+}
+/* Every face, in weather that moves a lot, over a change of the minute. The framebuffer has no spare bytes. */
+static void draw_faces(void)
+{
+	static const char *const skies[] = {"lightning-rainy", "snowy", "fog", "partlycloudy"};
+	assert(home_visible() && lv_obj_is_hidden(ring_panel));
+	weather_bg = motion = true;
+	for (int i = 0; i < 4; i++) {
+		char text[4096];
+		int n = 0;
+		for (int h = 0; h < 24; h++)
+			n += snprintf(text + n, sizeof text - n, "%ld|%s|%d|%d|%d\n",
+				      (long)(wall / 3600 + h) * 3600, skies[i], 20 + h, h * 4, i ? h : 250);
+		sky(skies[i], "72°F  Weather\n79|61|72", i ? "45|230|60|40\n" : "250|230|60|40\n", text);
+		for (int f = 0; f < N_FACES; f++) {
+			show_face(f, 59.5);
+			advance(1400);
+			size_t lit = 0;
+			for (int px = 0; px < PW * PH; px++)
+				lit += (((uint32_t *)fb)[px] & 0xffffff) != 0;
+			assert(lit > 5000);
+			check_shown();
+			if (i % 2)
+				continue;
+			/* The brightness panel dims the face behind it. The time must stay. */
+			long before = glow();
+			lv_display_trigger_activity(NULL);
+			open_brightness();
+			advance(400);
+			assert(view == BRIGHTNESS);
+			assert(glow() > before * .45);
+			home();
+			advance(200);
+			assert(home_visible() && glow() > before * .8);
+		}
+	}
+	/* Forecasts nobody expects, network time that sets the clock back, and motion switched off. */
+	static const char *const odd[][3] = {
+	    {"72°F  Weather\n79|61|72", "14|230|60|40\n", "1781604000|cloudy|71|55|10\n"},
+	    {"9999°F  Weather\n9999|-9999|9999", "2000000000|-5|900|-1\n",
+	     "9223372036854775807|cloudy|71|55|10\n1781604000|rainy|2000000000|2000000000|2000000000\n"
+	     "1781607600|rainy|-2000000000|-5|-5\n"},
+	    {"-40°F  Weather\n-30|-50|-40", "nonsense", "nonsense"},
+	};
+	for (int i = 0; i < 3; i++) {
+		sky("cloudy", odd[i][0], odd[i][1], odd[i][2]);
+		for (int f = 0; f < N_FACES; f++) {
+			motion = true;
+			show_face(f, 30);
+			advance(200);
+			wall -= 25;
+			advance(200);
+			assert(fx.clock >= 0 && fx.since >= 0);
+			check_shown();
+			motion = false;
+			show_face(f, 30);
+			advance(200);
+			static uint32_t once[PW * PH];
+			memcpy(once, wx_work, sizeof once);
+			check_shown();
+			/* Right the first time: nothing corrects it. These three show the seconds even then. */
+			assert(f == FACE_HORIZON || f == FACE_TANK || f == FACE_SHADOW || !memcmp(once, wx_work, sizeof once));
+		}
+	}
+	motion = true;
+	unlink(RUNTIME_DIR "hourly");
+	unlink(RUNTIME_DIR "wx_now");
+	unlink(WEATHER_FILE);
+}
 int main(void)
 {
 	char dir[] = "/tmp/clock-ui-XXXXXX";
@@ -190,14 +315,19 @@ int main(void)
 	fixture(UI_SOUNDS_FILE, "chime.wav\n");
 	fixture(ALARM_FILE, "state=idle\n");
 	fixture(FORECAST_FILE, "sunny|Today|28|12\n");
+	fix.line_length = PH * 4;
+	var.xres = PH;
+	fb_fd = -1;
+	fb = calloc(PW, fix.line_length);
+	assert(fb);
 	static uint32_t buffers[2][PW * 60];
 	lv_init();
-	lv_tick_set_cb(simulated_clock);
+	lv_tick_set_cb(tick_ms);
 	init_ha_icons();
 	lv_display_t *d = lv_display_create(PW, PH);
 	lv_display_set_color_format(d, LV_COLOR_FORMAT_XRGB8888);
 	lv_display_set_buffers(d, buffers[0], buffers[1], sizeof buffers[0], LV_DISPLAY_RENDER_MODE_PARTIAL);
-	lv_display_set_flush_cb(d, flush);
+	lv_display_set_flush_cb(d, flush_cb);
 	setup_ui();
 	lv_indev_t *touch = lv_indev_create();
 	lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
@@ -341,12 +471,17 @@ int main(void)
 	release();
 	usleep(50000);
 	assert(stop_requests == 1);
+	fixture(ALARM_FILE, "state=idle\n");
+	poll_alarm();
+	home();
+	advance(120);
+	draw_faces();
 	unlink(ALARM_FILE);
 	unlink(UI_SETTINGS_FILE);
 	unlink(UI_ALARMS_FILE);
 	unlink(UI_SOUNDS_FILE);
 	unlink(FORECAST_FILE);
 	assert(!chdir("/") && !rmdir(dir));
-	puts("Touch navigation, Wi-Fi, brightness and forecast swipes, editor and math keypad passed");
+	puts("Touch navigation, Wi-Fi, brightness and forecast swipes, editor, math keypad and all faces passed");
 	return 0;
 }
