@@ -74,7 +74,7 @@ LIBRESPOT_URL = "http://127.0.0.1:3678"
 VOLUME_BIN = "/usr/local/bin/clock-volume"
 PLAY_TIMEOUT = 10
 SNOOZE_SECONDS = 540
-RING_MAX_SECONDS = 1800
+BUILTIN_RING_SECONDS = 1800
 DUCK_VOLUME = 30
 DUCK_TIMEOUT_S = 20
 
@@ -692,9 +692,10 @@ alarm_runtime = {
     "alarm_id": 0,
     "label": "",
     "snooze_until": 0,
-    "started_at": 0,
+    "expires_at": None,
     "saved_volume": 50,
     "started_spotify": False,
+    "spotify_repeat": None,
     "stop_event": None,
     "ringer_thread": None,
     "math_level": "off",
@@ -984,20 +985,21 @@ def confirm_playback(uri, skip, deadline):
 def spotify_alarm(a, stop):
     uri = spotify_uri(a["spotify_uri"])
     official = soloist.ENABLED.exists()
-    if official:
-        uri = soloist_selection(uri, a.get("daily_new_song", False))
+    shuffle = a.get("daily_new_song", False)
+    # Soloist needs a concrete track for Liked Songs. Keep actual playlists
+    # intact so shuffle and repeat operate on the full playlist.
+    if official and uri == "spotify:collection:tracks":
+        uri = soloist_selection(uri, shuffle)
+    song = uri.startswith("spotify:track:")
+    repeat = "repeat_track" if song else "repeat_context"
     with player_lock:
-        if stop.is_set():
-            return
-        song = uri.startswith("spotify:track:")
-        if not official:
-            spotify_api("/player/repeat_track", "POST", {"repeat_track": song}, timeout=1)
         if stop.is_set():
             return
         # go-librespot selects a random first song only if shuffle precedes play.
         if not song and not official:
+            spotify_api("/player/repeat_track", "POST", {"repeat_track": False}, timeout=1)
             code, _ = spotify_api("/player/shuffle_context", "POST",
-                                  {"shuffle_context": a["daily_new_song"]}, timeout=2)
+                                  {"shuffle_context": shuffle}, timeout=2)
             if code != 200 or stop.is_set():
                 return
         alarm_runtime["started_spotify"] = True
@@ -1005,7 +1007,8 @@ def spotify_alarm(a, stop):
     # A cold connection can buffer before the first audible sample.
     deadline = time.monotonic() + 14
     previous = None
-    repeat_pending = official and song
+    repeat_pending = True
+    shuffle_pending = official and not song and shuffle
     while code == 200 and not stop.wait(1):
         status, state = spotify_api("/status", timeout=2)
         if status == 200 and isinstance(state, dict) and not state.get("stopped") and not state.get("paused") and not state.get("buffering"):
@@ -1014,12 +1017,21 @@ def spotify_alarm(a, stop):
             context = spotify_uri(state.get("context_uri"))
             matching = uri == track.get("uri") if song else context in (None, uri)
             if matching and current[0] and previous != current:
-                if repeat_pending:
+                # Play can reset player options. Apply them to the confirmed
+                # alarm and retry if the player drops a setting between tracks.
+                repeat_pending = repeat_pending or state.get(repeat) is False
+                if repeat_pending or shuffle_pending:
                     with player_lock:
                         if stop.is_set():
                             return
-                        result, _ = spotify_api("/player/repeat_track", "POST", {"repeat_track": True}, timeout=1)
-                        repeat_pending = result != 200
+                        if shuffle_pending:
+                            result, _ = spotify_api("/player/shuffle_context", "POST",
+                                                    {"shuffle_context": True}, timeout=1)
+                            shuffle_pending = result != 200
+                        if repeat_pending:
+                            alarm_runtime["spotify_repeat"] = repeat
+                            result, _ = spotify_api("/player/" + repeat, "POST", {repeat: True}, timeout=1)
+                            repeat_pending = result != 200
                 previous = current
                 deadline = time.monotonic() + 6
         if time.monotonic() >= deadline:
@@ -1107,8 +1119,12 @@ def trigger_alarm(alarm_cfg, is_snooze_rering=False):
         alarm_runtime["alarm_id"] = int(alarm_cfg.get("id", 0))
         alarm_runtime["label"] = alarm_cfg.get("label") or f"Alarm {alarm_cfg.get('id', '')}"
         alarm_runtime["snooze_until"] = 0
-        alarm_runtime["started_at"] = int(time.time())
+        # Music keeps ringing even when Spotify has switched to its local fallback.
+        builtin = (alarm_cfg["source_type"] == "sound" and
+                   os.path.isfile(os.path.join(BUILTINS, alarm_cfg["sound_file"])))
+        alarm_runtime["expires_at"] = int(time.time()) + BUILTIN_RING_SECONDS if builtin else None
         alarm_runtime["started_spotify"] = False
+        alarm_runtime["spotify_repeat"] = None
         alarm_runtime["math_level"] = mlv
         alarm_runtime["math_problems"] = probs
         alarm_runtime["math_idx"] = 0
@@ -1139,9 +1155,10 @@ def silence_locked(expired=False):
                     return False
                 print("Spotify did not confirm stop before alarm timeout", file=sys.stderr)
             alarm_runtime["started_spotify"] = False
-            if (alarm_runtime["active_cfg"].get("spotify_uri", "").startswith("spotify:track:")
-                    or (soloist.ENABLED.exists() and alarm_runtime["active_cfg"]["source_type"] == "spotify")):
-                spotify_api("/player/repeat_track", "POST", {"repeat_track": False}, timeout=.7)
+            repeat = alarm_runtime["spotify_repeat"]
+            if repeat:
+                spotify_api("/player/" + repeat, "POST", {repeat: False}, timeout=.7)
+                alarm_runtime["spotify_repeat"] = None
         event = alarm_runtime.get("stop_event")
         if event is not None:
             event.set()
@@ -1271,7 +1288,8 @@ def scheduler_tick(now):
         write_next_alarm_locked()
 
     with alarm_lock:
-        if alarm_runtime["state"] == "ringing" and now_ts - alarm_runtime["started_at"] >= RING_MAX_SECONDS:
+        expires = alarm_runtime["expires_at"]
+        if alarm_runtime["state"] == "ringing" and expires is not None and now_ts >= expires:
             finish_alarm_locked(expired=True)
         if alarm_runtime["state"] == "snoozed" and any(
                 a["snooze_until"] < alarm_runtime["snooze_until"] for a in sleeping):

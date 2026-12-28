@@ -37,6 +37,7 @@ def status(state):
         "buffering": mode == "buffering",
         "shuffle_context": options.get("shuffle", False),
         "repeat_track": options.get("repeat") == "track",
+        "repeat_context": options.get("repeat") == "context",
         "context_uri": (state.get("context") or {}).get("uri"),
         "volume": state.get("volume"),
         "track": {
@@ -65,6 +66,8 @@ def api(path, payload, timeout):
             run("play", uri)
         elif path == "/player/repeat_track":
             run("repeat", "track" if payload["repeat_track"] else "off")
+        elif path == "/player/repeat_context":
+            run("repeat", "context" if payload["repeat_context"] else "off")
         elif path == "/player/shuffle_context":
             run("shuffle", "on" if payload["shuffle_context"] else "off")
         elif path == "/player/volume":
