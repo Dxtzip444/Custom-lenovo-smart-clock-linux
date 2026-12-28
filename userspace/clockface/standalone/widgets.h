@@ -5,16 +5,16 @@ static lv_font_t *font(const char *name, int size)
 		const char *name;
 		int size;
 		lv_font_t *font;
-	} fonts[96];
+	} fonts[160];
 	int i = 0;
-	while (i < 96 && fonts[i].font) {
+	while (i < 160 && fonts[i].font) {
 		if (fonts[i].size == size && !strcmp(fonts[i].name, name))
 			return fonts[i].font;
 		i++;
 	}
 	size_t len = 0;
 	const void *bytes = font_bytes(name, &len);
-	if (i == 96 || !bytes)
+	if (i == 160 || !bytes)
 		return (lv_font_t *)&lv_font_montserrat_28;
 	lv_font_t *f = lv_tiny_ttf_create_data(bytes, len, size);
 	if (!f)

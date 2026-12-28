@@ -123,13 +123,14 @@ enum view {
 	ADD_TO,
 	TARGET,
 	PRIVACY,
-	PIN_ENTRY
+	PIN_ENTRY,
+	LAYOUT
 };
 static enum view view = HOME;
 static struct alarm_rec draft;
 static lv_obj_t *hours, *minutes, *ampm, *volume;
 static bool editor_12h, saving;
-static void edit_alarm(void), sounds(void), settings(int tab), begin_edit(int idx);
+static void edit_alarm(void), sounds(void), settings(int tab), begin_edit(int idx), info_page(lv_event_t *e);
 static bool home_visible(void)
 {
 	return view == HOME && lv_obj_is_hidden(ring_panel) && lv_obj_is_hidden(np_panel) &&
@@ -166,8 +167,10 @@ static void header(const char *back, lv_event_cb_t cb, const char *heading)
 	button(page, 20, 10, 152, 64, back, CARD, AMB, cb, 0);
 	text_at(page, semi(32), W_, heading, LV_ALIGN_TOP_MID, 0, 22);
 }
+static int open_folder = -1;
 static void pick_settings(lv_event_t *e)
 {
+	open_folder = -1;
 	settings(user_id(e));
 }
 #include "wifi.h"
@@ -207,6 +210,129 @@ static void thumbnail(lv_obj_t *p, int id, int x, int y)
 	lv_obj_set_pos(i, x, y);
 	lv_obj_set_clickable(i, false);
 }
+static void open_faces(lv_event_t *e) /* a folder, or -1 for all of them */
+{
+	open_folder = user_id(e);
+	settings(GALLERY);
+}
+static void folder_page(void)
+{
+	button(page, 20, 10, 158, 64, LV_SYMBOL_LEFT " Folders", CARD, AMB, open_faces, -1);
+	text_at(page, semi(32), W_, folders[open_folder].name, LV_ALIGN_TOP_LEFT, 204, 8);
+	text_at(page, semi(21), G_, folders[open_folder].vibe, LV_ALIGN_TOP_LEFT, 204, 46);
+	lv_obj_t *list = listbox(page, 80);
+	int offset = 0;
+	for (int i = 0; i < folders[open_folder].n; i++) {
+		int id = folders[open_folder].face[i], x = 30 + (i % 4) * 193, y = 8 + (i / 4) * 129;
+		lv_obj_t *o = box(list, x, y, 160, 96, CARD, 14);
+		bind_click(o, choose_face, id);
+		thumbnail(o, id, 0, 0);
+		if (cur_face == id) {
+			outline(o, AMB);
+			offset = LV_MAX(0, y - 137);
+		}
+		lv_obj_t *l = text_at(list, semi(21), cur_face == id ? AMB : W_, face_defs[id].tag, LV_ALIGN_TOP_LEFT, x, y + 100);
+		lv_obj_set_width(l, 160);
+		lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	}
+	lv_obj_update_layout(list);
+	lv_obj_scroll_to_y(list, offset, LV_ANIM_OFF);
+}
+static void folder_list(void)
+{
+	lv_obj_t *list = listbox(page, 80);
+	int offset = 0;
+	for (int i = 0; i < N_FOLDERS; i++) {
+		int y = 6 + (i / 2) * 184;
+		lv_obj_t *card = box(list, 24 + (i % 2) * 382, y, 370, 174, CARD, 20);
+		bind_click(card, open_faces, i);
+		const char *now = NULL;
+		for (int k = 0; k < folders[i].n; k++)
+			if (folders[i].face[k] == cur_face)
+				now = face_defs[cur_face].tag;
+		for (int k = 0; k < 3; k++) { /* the cover: the middle of three faces, the one in use first */
+			int id = folders[i].face[k];
+			if (now && !k)
+				id = cur_face;
+			else if (id == cur_face)
+				id = folders[i].face[0] == cur_face ? folders[i].face[3] : folders[i].face[0];
+			lv_obj_t *window = box(card, 10 + k * 118, 10, 114, 92, 0, 10);
+			lv_obj_set_clickable(window, false);
+			lv_obj_set_style_clip_corner(window, true, 0);
+			thumbnail(window, id, -23, -2);
+		}
+		if (now) {
+			outline(card, AMB);
+			offset = LV_MAX(0, y - 110);
+		}
+		text_at(card, semi(28), W_, folders[i].name, LV_ALIGN_TOP_LEFT, 16, 107);
+		char s[40];
+		snprintf(s, sizeof s, "%d faces", folders[i].n);
+		text_at(card, semi(20), now ? AMB : G_, now ? now : s, LV_ALIGN_TOP_RIGHT, -16, 113);
+		text_at(card, semi(18), G_, folders[i].vibe, LV_ALIGN_TOP_LEFT, 16, 142);
+	}
+	lv_obj_update_layout(list);
+	lv_obj_scroll_to_y(list, offset, LV_ANIM_OFF);
+}
+/* Where date, weather and so on stand: choose one on the right, then tap a spot on the small screen */
+static int info_item;
+static void info_send(const signed char at[4])
+{
+	static const char *const spot[] = {"off", "tl", "tc", "tr", "bl", "bc", "br"};
+	char b[96];
+	if (at)
+		snprintf(b, sizeof b, "{\"info\":\"%s,%s,%s,%s\"}", spot[at[0] + 1], spot[at[1] + 1], spot[at[2] + 1], spot[at[3] + 1]);
+	http_post_async("/api/settings", at ? b : "{\"info\":\"auto\"}");
+}
+static void info_pick(lv_event_t *e)
+{
+	info_item = user_id(e);
+	info_page(NULL);
+}
+static void info_put(lv_event_t *e) /* a spot, or -1 to hide. What stood there takes the old place. */
+{
+	int to = user_id(e);
+	signed char at[4];
+	memcpy(at, info_place, sizeof at);
+	for (int i = 0; i < 4 && to >= 0; i++)
+		if (at[i] == to)
+			at[i] = at[info_item];
+	at[info_item] = to;
+	info_send(at);
+}
+static void info_free(lv_event_t *e)
+{
+	info_send(info_auto ? info_place : NULL);
+}
+static void info_page(lv_event_t *e)
+{
+	static const char *const item[] = {"Date", "Weather", "High, low", "Song, alarm"};
+	screen(LAYOUT);
+	button(page, 20, 10, 152, 64, LV_SYMBOL_LEFT " Style", CARD, AMB, pick_settings, STYLE);
+	text_at(page, semi(32), W_, "Info on the face", LV_ALIGN_TOP_MID, 0, 22);
+	lv_obj_t *small = box(page, 24, 88, 492, 290, 0x000000, 20);
+	outline(small, 0x3a3a42);
+	text_at(small, semi(72), info_auto ? 0x55555e : W_, walltime, LV_ALIGN_CENTER, 0, 0);
+	for (int i = 0; i < 6; i++) {
+		int who = -1;
+		for (int k = 0; k < 4; k++)
+			if (info_place[k] == i)
+				who = k;
+		bool set = who >= 0 && !info_auto;
+		lv_obj_t *b = box(small, 10 + (i % 3) * 159, i < 3 ? 10 : 206, 153, 74, set ? CARD2 : 0x101014, 14);
+		bind_click(b, info_put, i);
+		if (set && who == info_item)
+			outline(b, AMB);
+		text_at(b, semi(set ? 23 : 30), !set ? 0x55555e : who == info_item ? AMB : W_, set ? item[who] : "+", LV_ALIGN_CENTER, 0, 0);
+	}
+	for (int i = 0; i < 4; i++)
+		button(page, 534, 88 + i * 74, 242, 68, item[i], i == info_item ? 0x545458 : CARD, !info_auto && info_place[i] < 0 ? G_ : W_, info_pick, i);
+	button(page, 534, 396, 242, 68, "Hide it", CARD, AMB, info_put, -1);
+	lv_obj_t *row = box(page, 24, 396, 492, 68, CARD, 18);
+	bind_click(row, info_free, 0);
+	title(row, 18, 18, 360, "Each face decides", 27, W_);
+	toggle(row, 396, 10, info_auto);
+}
 static bool supports_weather(void)
 {
 	return cur_face != FACE_STANDBY_NIGHT && cur_face != FACE_NIXIE;
@@ -214,30 +340,17 @@ static bool supports_weather(void)
 static void settings(int tab)
 {
 	screen(tab);
+	if (tab == GALLERY && open_folder >= 0) {
+		folder_page();
+		return;
+	}
 	button(page, 20, 10, 146, 64, LV_SYMBOL_LEFT " Clock", CARD, AMB, close_page, 0);
 	const char *tabs[] = {"Faces", "Style", "System"};
 	for (int i = 0; i < 3; i++)
 		button(page, 348 + i * 144, 10, 140, 64, tabs[i], tab == GALLERY + i ? 0x545458 : CARD, W_,
 		       pick_settings, GALLERY + i);
 	if (tab == GALLERY) {
-		static int offset;
-		lv_obj_t *list = listbox(page, 80);
-		for (int i = 0; i < N_FACES; i++) {
-			int id = gallery_order[i], x = 30 + (i % 4) * 193, y = 8 + (i / 4) * 129;
-			lv_obj_t *o = box(list, x, y, 160, 96, CARD, 14);
-			bind_click(o, choose_face, id);
-			thumbnail(o, id, 0, 0);
-			if (cur_face == id) {
-				outline(o, AMB);
-				offset = LV_MAX(0, y - 137);
-			}
-			lv_obj_t *l = text_at(list, semi(21), cur_face == id ? AMB : W_, face_defs[id].tag,
-					      LV_ALIGN_TOP_LEFT, x, y + 100);
-			lv_obj_set_width(l, 160);
-			lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-		}
-		lv_obj_update_layout(list);
-		lv_obj_scroll_to_y(list, offset, LV_ANIM_OFF);
+		folder_list();
 	} else if (tab == STYLE) {
 		const char *names[] = {"Weather scene", "Clock motion", "Auto night", "Weather icons",
 				       "Numerals",	"Time",		"Temperature"};
@@ -249,15 +362,19 @@ static void settings(int tab)
 					time_12h ? "12 hour" : "24 hour", *temp_unit == 'F' ? "°F" : "°C"};
 		for (int i = 0; i < 7; i++) {
 			lv_obj_t *row = i < 3 ? box(page, 24, 88 + i * 88, 334, 85, CARD, 18)
-					      : box(page, 374, 88 + (i - 3) * 66, 402, 63, CARD, 16);
+					      : box(page, 374, 88 + (i - 3) * 54, 402, 51, CARD, 14);
 			bind_click(row, change_setting, i);
-			title(row, 18, i < 3 ? 12 : 16, 220, names[i], i < 3 ? 27 : 24, W_);
+			title(row, 18, i < 3 ? 12 : 10, 220, names[i], i < 3 ? 27 : 24, W_);
 			if (i < 3) {
 				title(row, 18, 48, 220, desc[i], 19, G_);
 				toggle(row, 236, 17, on[i]);
 			} else
 				text_at(row, semi(23), AMB, values[i - 3], LV_ALIGN_RIGHT_MID, -22, 0);
 		}
+		lv_obj_t *info = box(page, 374, 304, 402, 51, CARD, 14);
+		bind_click(info, info_page, 0);
+		title(info, 18, 10, 220, "Info on the face", 24, W_);
+		text_at(info, semi(23), AMB, info_auto ? "Automatic  " LV_SYMBOL_RIGHT : "Your own  " LV_SYMBOL_RIGHT, LV_ALIGN_RIGHT_MID, -22, 0);
 		lv_obj_t *p = box(page, 24, 368, 752, 96, CARD, 28);
 		text_at(p, semi(28), W_, "Accent", LV_ALIGN_LEFT_MID, 22, 0);
 		for (int i = 0; i < N_ACCENTS; i++) {
@@ -310,6 +427,7 @@ static void quick_action(lv_event_t *e)
 		open_forecast();
 		break;
 	case 3:
+		open_folder = -1;
 		settings(GALLERY);
 		break;
 	case 4:
@@ -357,7 +475,7 @@ static void quick_actions(lv_event_t *e)
 static void long_press(lv_event_t *e)
 {
 	if (home_visible())
-		settings(GALLERY);
+		open_folder = -1, settings(GALLERY);
 }
 static lv_obj_t *brightness_slider, *brightness_label, *auto_button;
 static bool brightness_auto;

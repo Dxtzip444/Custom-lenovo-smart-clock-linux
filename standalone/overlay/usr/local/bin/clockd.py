@@ -79,12 +79,25 @@ DUCK_VOLUME = 30
 DUCK_TIMEOUT_S = 20
 
 VALID_FACES = {
-    "standby_bold", "float", "standby_night", "classic", "watch_modular",
-    "numerals_duo", "watch_analog", "flip", "horizon", "orbit", "words", "nixie",
-    "halo", "shadow", "signal", "swarm", "koi", "tank", "pulse", "kindling", "airmail", "bloom", "town",
-    "carrier", "echo", "aurora", "riso", "phase", "mosh", "smear", "loop", "tracer",
-    "scope", "ferro", "groove", "sand", "knit", "vanes", "murmur",
+    # Players
+    "preset", "dynamo", "vapor", "needles", "embers", "superscope", "skin", "chrome", "groove",
+    # Liquid
+    "dye", "ripple", "marble", "updraft", "turing", "drift", "ferro", "tank",
+    # Print
+    "poster", "dither", "riso", "intaglio", "relief", "moire", "pack", "airmail",
+    # Depth
+    "stack", "facet", "corridor", "orb", "lidar", "envelope", "halo", "shadow", "vanes",
+    # Pattern
+    "truchet", "quad", "rule", "film", "reeded", "isobar", "knit", "sand",
+    # Glitch
+    "mosh", "carrier", "phase", "echo", "smear", "loop", "tracer", "scope", "signal",
+    # Scenes
+    "aurora", "murmur", "koi", "horizon", "kindling", "bloom", "town", "swarm", "pulse",
+    # Classics
+    "standby_bold", "float", "flip", "nixie", "words", "orbit", "numerals_duo", "watch_modular", "watch_analog", "classic", "standby_night",
 }
+# Where date, weather, high and low, and the song or alarm stand on the face
+INFO_PLACES = ("tl", "tc", "tr", "bl", "bc", "br", "off")
 VALID_MATH = {"off", "easy", "medium", "hard"}
 VALID_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus"}
 
@@ -92,6 +105,7 @@ VALID_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus"}
 DEFAULT_CONFIG = {
     "face": "standby_bold",
     "accent": "#ff453a",
+    "info": "auto",
     "time_format": 12,
     "temp_unit": "F",
     "icon_style": "ha",
@@ -240,6 +254,15 @@ def set_volume(level, from_player=False):
         pass
 
 
+def valid_info(value):
+    """"auto", or four places with nothing on top of each other, such as "tl,tr,bl,br"."""
+    if value == "auto":
+        return True
+    places = value.split(",") if isinstance(value, str) else []
+    shown = [p for p in places if p != "off"]
+    return len(places) == 4 and all(p in INFO_PLACES for p in places) and len(set(shown)) == len(shown)
+
+
 def write_ui_runtime_files_locked(sp_connected=None, sp_user=None):
     if sp_connected is None and os.path.exists(SPOTIFY_STATE_FILE):
         try:
@@ -252,6 +275,7 @@ def write_ui_runtime_files_locked(sp_connected=None, sp_user=None):
         f"pair_code={PAIR_CODE}",
         f"face={config.get('face', 'standby_bold')}",
         f"accent={config.get('accent', '#ff453a')}",
+        f"info={config.get('info', 'auto')}",
         f"time_format={int(config.get('time_format', 12))}",
         f"temp_unit={config.get('temp_unit', 'F')}",
         f"icon_style={config.get('icon_style', 'ha')}",
@@ -313,6 +337,7 @@ def publish_config_locked():
     settings_out = {
         "face": config.get("face", "standby_bold"),
         "accent": config.get("accent", "#ff453a"),
+        "info": config.get("info", "auto"),
         "time_format": int(config.get("time_format", 12)),
         "temp_unit": config.get("temp_unit", "F"),
         "icon_style": config.get("icon_style", "ha"),
@@ -343,6 +368,8 @@ def read_config(path):
             or not isinstance(result["location"], dict)
             or not re.fullmatch(r"#[0-9a-fA-F]{6}", result["accent"])):
         raise ValueError("Invalid clock settings")
+    if not valid_info(result["info"]):  # never a reason to lose the alarms
+        result["info"] = "auto"
     result["alarms"] = [validate_alarm(a) for a in loaded["alarms"]]
     return result
 
@@ -1882,6 +1909,8 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
                     candidate["face"] = body["face"]
                 if "accent" in body and isinstance(body["accent"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", body["accent"]):
                     candidate["accent"] = body["accent"].lower()
+                if "info" in body and valid_info(body["info"]):
+                    candidate["info"] = body["info"]
                 if "time_format" in body and int(body["time_format"]) in (12, 24):
                     candidate["time_format"] = int(body["time_format"])
                 if "temp_unit" in body and body["temp_unit"] in ("F", "C"):

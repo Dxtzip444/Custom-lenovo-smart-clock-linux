@@ -24,7 +24,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 THUMBS = ROOT / "standalone/overlay/usr/local/share/clock/thumbs"
 PREVIEW = shlex.split(os.environ.get("PREVIEW", "preview"))
-# What each gallery thumbnail should show, when the defaults do not flatter the face.
+# What each gallery thumbnail should show, when the defaults do not flatter the face. * is music: SONG=/path/song.wav
 THUMB_SHOTS = {
     "standby_bold": "accent=#ff453a cond=clear-night time=22:48:36",
     "standby_night": "time=22:48:36 cond=clear-night",
@@ -44,6 +44,38 @@ THUMB_SHOTS = {
     "murmur": "time=19:58:20 cond=partlycloudy",
     "carrier": "cond=windy",
     "scope": "time=21:48:36 cond=clear-night",
+    "preset": "cond=sunny *",
+    "dynamo": "time=22:48:10 cond=clear-night *",
+    "vapor": "time=22:48:10 cond=clear-night *",
+    "needles": "cond=lightning-rainy *",
+    "embers": "cond=sunny *",
+    "superscope": "time=22:48:10 cond=clear-night *",
+    "skin": "cond=rainy *",
+    "chrome": "cond=sunny *",
+    "dye": "cond=rainy *",
+    "ripple": "cond=sunny *",
+    "marble": "cond=sunny",
+    "updraft": "cond=sunny *",
+    "turing": "cond=windy",
+    "drift": "cond=windy *",
+    "poster": "cond=sunny *",
+    "dither": "cond=partlycloudy",
+    "intaglio": "cond=windy *",
+    "relief": "cond=sunny *",
+    "moire": "cond=sunny *",
+    "pack": "cond=partlycloudy *",
+    "stack": "cond=sunny *",
+    "facet": "cond=sunny *",
+    "corridor": "cond=sunny *",
+    "orb": "time=17:20:10 cond=clear-night *",
+    "lidar": "cond=sunny *",
+    "envelope": "time=22:48:10 cond=clear-night *",
+    "rule": "cond=snowy temp=28 *",
+    "quad": "cond=sunny *",
+    "truchet": "cond=rainy *",
+    "film": "cond=sunny *",
+    "reeded": "cond=windy *",
+    "isobar": "cond=rainy *",
 }
 
 
@@ -81,7 +113,9 @@ def main():
         elif mode == "thumbs":
             source = (ROOT / "standalone/overlay/usr/local/bin/clockd.py").read_text()
             names = args or sorted(eval(source.split("VALID_FACES = ")[1].split("}")[0] + "}"))
-            shots = [f"face={n} " + THUMB_SHOTS.get(n, "") for n in names]
+            song = os.environ.get("SONG", "")
+            music = shlex.quote("sound=" + song) + " media=playing lead=9000 from=12" if song else ""
+            shots = [f"face={n} " + THUMB_SHOTS.get(n, "").replace("*", music) for n in names]
             for name, frames in zip(names, pool.map(render, shots)):
                 frames[0].resize((160, 96), Image.LANCZOS).save(THUMBS / f"{name}.png", optimize=True)
         else:

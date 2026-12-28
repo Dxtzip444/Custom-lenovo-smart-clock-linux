@@ -34,9 +34,15 @@
   input, select { background: var(--card2); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; min-height: 44px; font-size: 16px; width: 100%; }
   input[type=range] { padding: 0; min-height: 36px; border: none; background: transparent; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-  .face-card { background: var(--card2); border: 2px solid transparent; border-radius: 16px; padding: 12px 8px; text-align: center; cursor: pointer; }
+  .face-card { color: var(--text); font: inherit; background: var(--card2); border: 2px solid transparent; border-radius: 16px; padding: 12px 8px; text-align: center; cursor: pointer; }
   .face-card.active { border-color: var(--accent); background: #23191b; }
   .face-thumb { height: 54px; border-radius: 10px; background: #0a0a0d; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px; margin-bottom: 6px; overflow: hidden; letter-spacing: -1px; }
+  .folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+  .folder { background: var(--card2); border: 2px solid transparent; border-radius: 18px; padding: 10px 10px 12px; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+  .folder.active { border-color: var(--accent); }
+  .folder .cover { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; border-radius: 10px; overflow: hidden; }
+  .folder .cover img { width: 100%; height: 76px; object-fit: cover; display: block; }
+  .folder strong { font-size: 17px; }
   .face-name { font-size: 12px; color: var(--muted); font-weight: 600; }
   .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
   .swatch { width: 40px; height: 40px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
@@ -203,8 +209,20 @@
 <!-- FACES & SETTINGS -->
 <div id="tab-faces" class="panel">
   <div class="card">
-    <h2>Clock Faces (23)</h2>
-    <div id="faceGrid" class="grid"></div>
+    <h2>Clock Faces</h2>
+    <div id="folderHead" class="row" style="margin-bottom:12px;display:none">
+      <div><strong id="folderName"></strong><div id="folderVibe" class="muted"></div></div>
+      <button class="btn sm" onclick="showFolder(null)">All folders</button>
+    </div>
+    <div id="faceGrid" class="folders"></div>
+  </div>
+  <div class="card">
+    <h2>Info on the Face</h2>
+    <div class="list-row">
+      <div><strong>Each face decides</strong><div class="muted">Turn off to choose where date, weather and song stand. Poster, Intaglio, Skin, Chrome and faces with built-in displays keep their own places.</div></div>
+      <label class="switch"><input type="checkbox" id="setInfoAuto" onchange="saveSetting({info:this.checked?'auto':'tl,tr,bl,br'})"><span class="slider"></span></label>
+    </div>
+    <div id="infoRows" hidden></div>
   </div>
   <div class="card">
     <h2>Accent Color</h2>
@@ -354,47 +372,28 @@
 <div id="toast" class="toast"></div>
 
 <script>
-const FACES = [
-  { id:'carrier', name:'Carrier' },
-  { id:'echo', name:'Echo' },
-  { id:'aurora', name:'Aurora' },
-  { id:'riso', name:'Riso' },
-  { id:'phase', name:'Phase' },
-  { id:'mosh', name:'Mosh' },
-  { id:'smear', name:'Smear' },
-  { id:'loop', name:'Loop' },
-  { id:'tracer', name:'Tracer' },
-  { id:'scope', name:'Scope' },
-  { id:'ferro', name:'Ferro' },
-  { id:'groove', name:'Groove' },
-  { id:'sand', name:'Sand' },
-  { id:'knit', name:'Knit' },
-  { id:'vanes', name:'Vanes' },
-  { id:'murmur', name:'Murmur' },
-  { id:'halo', name:'Halo' },
-  { id:'shadow', name:'Shadow' },
-  { id:'signal', name:'Signal' },
-  { id:'swarm', name:'Swarm' },
-  { id:'koi', name:'Koi' },
-  { id:'tank', name:'Tank' },
-  { id:'pulse', name:'Pulse' },
-  { id:'kindling', name:'Kindling' },
-  { id:'airmail', name:'Airmail' },
-  { id:'bloom', name:'Bloom' },
-  { id:'town', name:'Town' },
-  { id:'flip', name:'Flip' },
-  { id:'horizon', name:'Horizon' },
-  { id:'orbit', name:'Orbit' },
-  { id:'words', name:'Words' },
-  { id:'nixie', name:'Nixie' },
-  { id:'standby_bold', name:'Bold' },
-  { id:'float', name:'Float' },
-  { id:'numerals_duo', name:'Duo' },
-  { id:'watch_modular', name:'Modular' },
-  { id:'watch_analog', name:'Analog' },
-  { id:'classic', name:'Classic' },
-  { id:'standby_night', name:'Night' },
+// The same folders as on the clock (main.c)
+const FOLDERS = [
+  { name:'Players', vibe:'Feedback visualizers and player skins', faces:[
+    ['preset','Preset'], ['dynamo','Dynamo'], ['vapor','Vapor'], ['needles','Needles'], ['embers','Embers'], ['superscope','Superscope'], ['skin','Skin'], ['chrome','Chrome'], ['groove','Groove']] },
+  { name:'Liquid', vibe:'Dye, water, stone and smoke that flow', faces:[
+    ['dye','Dye'], ['ripple','Ripple'], ['marble','Marble'], ['updraft','Updraft'], ['turing','Turing'], ['drift','Drift'], ['ferro','Ferro'], ['tank','Tank']] },
+  { name:'Print', vibe:'Posters, halftone, engraving and paper', faces:[
+    ['poster','Poster'], ['dither','Dither'], ['riso','Riso'], ['intaglio','Intaglio'], ['relief','Relief'], ['moire','Moire'], ['pack','Pack'], ['airmail','Airmail']] },
+  { name:'Depth', vibe:'Light, points and solids in space', faces:[
+    ['stack','Stack'], ['facet','Facet'], ['corridor','Corridor'], ['orb','Orb'], ['lidar','Lidar'], ['envelope','Envelope'], ['halo','Halo'], ['shadow','Shadow'], ['vanes','Vanes']] },
+  { name:'Pattern', vibe:'Small rules repeated: cells, tiles, glass', faces:[
+    ['truchet','Truchet'], ['quad','Quad'], ['rule','Rule'], ['film','Film'], ['reeded','Reeded'], ['isobar','Isobar'], ['knit','Knit'], ['sand','Sand']] },
+  { name:'Glitch', vibe:'Torn video, echoes and raw signal', faces:[
+    ['mosh','Mosh'], ['carrier','Carrier'], ['phase','Phase'], ['echo','Echo'], ['smear','Smear'], ['loop','Loop'], ['tracer','Tracer'], ['scope','Scope'], ['signal','Signal']] },
+  { name:'Scenes', vibe:'Quiet places that live with the sky', faces:[
+    ['aurora','Aurora'], ['murmur','Murmur'], ['koi','Koi'], ['horizon','Horizon'], ['kindling','Kindling'], ['bloom','Bloom'], ['town','Town'], ['swarm','Swarm'], ['pulse','Pulse']] },
+  { name:'Classics', vibe:'Plain time, read from across the room', faces:[
+    ['standby_bold','Bold'], ['float','Float'], ['flip','Flip'], ['nixie','Nixie'], ['words','Words'], ['orbit','Orbit'], ['numerals_duo','Duo'], ['watch_modular','Modular'], ['watch_analog','Analog'], ['classic','Classic'], ['standby_night','Night']] },
 ];
+const INFO_ITEMS = ['Date', 'Weather', 'High, low', 'Song, alarm'];
+const INFO_SPOTS = [['tl','Top left'],['tc','Top middle'],['tr','Top right'],['bl','Bottom left'],['bc','Bottom middle'],['br','Bottom right'],['off','Hidden']];
+let openFolder = null;
 const COLORS = ['#ff453a','#ff9f0a','#ffd60a','#30d158','#0a84ff','#bf5af2','#1db954','#ffffff'];
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 let STATE = null, PLAYLISTS = [], lastSig = '', volDragging = false;
@@ -562,14 +561,7 @@ async function refresh(force) {
   });
 
   // Faces & Swatches
-  const fg = document.getElementById('faceGrid');
-  fg.replaceChildren();
-  FACES.forEach(f => {
-    const thumb = el('img', { class: 'face-thumb', alt:'', src: '/thumb/' + f.id, style:'width:100%;height:auto' });
-    const card = el('div', { class: 'face-card' + (cfg.face === f.id ? ' active' : ''), onclick: () => saveSetting({ face: f.id }) },
-      thumb, el('div', { class: 'face-name' }, f.name));
-    fg.appendChild(card);
-  });
+  renderFaces(cfg);
   const swRow = document.getElementById('swatchRow');
   swRow.replaceChildren();
   COLORS.forEach(c => {
@@ -582,7 +574,54 @@ async function refresh(force) {
   renderSettings(cfg);
 }
 
+function renderFaces(cfg) {
+  const fg = document.getElementById('faceGrid');
+  fg.replaceChildren();
+  const folder = FOLDERS[openFolder];
+  fg.className = folder ? 'grid' : 'folders';
+  document.getElementById('folderHead').style.display = folder ? '' : 'none';
+  if (folder) {
+    document.getElementById('folderName').textContent = folder.name;
+    document.getElementById('folderVibe').textContent = folder.vibe;
+    folder.faces.forEach(([id, name]) => fg.appendChild(
+      el('button', { class: 'face-card' + (cfg.face === id ? ' active' : ''), onclick: () => saveSetting({ face: id }) },
+        el('img', { class: 'face-thumb', alt: '', src: '/thumb/' + id, style: 'width:100%;height:auto' }),
+        el('div', { class: 'face-name' }, name))));
+    return;
+  }
+  FOLDERS.forEach((f, i) => {
+    const now = f.faces.find(([id]) => id === cfg.face);
+    const cover = (now ? [now] : []).concat(f.faces.filter(x => x !== now)).slice(0, 3);
+    fg.appendChild(el('button', { class: 'folder' + (now ? ' active' : ''), onclick: () => showFolder(i) },
+      el('div', { class: 'cover' }, ...cover.map(([id]) => el('img', { alt: '', src: '/thumb/' + id }))),
+      el('div', { class: 'row' }, el('strong', null, f.name), el('span', { class: 'muted' }, now ? now[1] : f.faces.length + ' faces')),
+      el('div', { class: 'muted' }, f.vibe)));
+  });
+}
+function showFolder(i) {
+  openFolder = i;
+  if (STATE) renderFaces(STATE.config);
+}
+function renderInfo(cfg) {
+  const own = cfg.info && cfg.info !== 'auto', at = (own ? cfg.info : 'tl,tr,bl,br').split(',');
+  document.getElementById('setInfoAuto').checked = !own;
+  const rows = document.getElementById('infoRows');
+  rows.hidden = !own;
+  rows.replaceChildren();
+  INFO_ITEMS.forEach((name, i) => {
+    const pick = el('select', { style: 'width:155px', 'aria-label': name, onchange: e => {
+      const to = e.target.value, other = to === 'off' ? -1 : at.indexOf(to);
+      if (other >= 0) at[other] = at[i];  // the two trade places
+      at[i] = to;
+      saveSetting({ info: at.join(',') });
+    } }, ...INFO_SPOTS.map(([id, label]) => el('option', { value: id }, label)));
+    pick.value = at[i];
+    rows.appendChild(el('div', { class: 'list-row' }, el('div', null, name), pick));
+  });
+}
+
 function renderSettings(cfg) {
+  renderInfo(cfg);
   document.getElementById('setWxBg').checked = cfg.weather_bg !== false;
   document.getElementById('setAnim').checked = cfg.clock_anim !== false;
   document.getElementById('setNight').checked = cfg.night_mode_auto !== false;

@@ -217,7 +217,13 @@ class TestClock(unittest.TestCase):
         for face in d.VALID_FACES:
             self.request("settings", {"face": face, "clock_anim": False})
             self.assertIn("face=" + face + "\n", Path(d.UI_SETTINGS_FILE).read_text())
-        self.assertEqual(len(d.VALID_FACES), 39)
+        self.assertEqual(len(d.VALID_FACES), 71)
+        for value, kept in (("tl,off,bl,br", True), ("tl,tl,bl,br", False), ("tl,tr,bl", False), ("xx,tr,bl,br", False),
+                            (7, False), ("auto\nface=float", False), ("off,off,off,off", True), ("auto", True)):
+            before = d.config["info"]
+            self.request("settings", {"info": value})
+            self.assertEqual(d.config["info"], value if kept else before)
+            self.assertIn(f"info={d.config['info']}\n", Path(d.UI_SETTINGS_FILE).read_text())
         self.assertIn("|easy|35|30", Path(d.UI_ALARMS_FILE).read_text())
         d.load_config()
         self.assertTrue(d.config["alarms"][0]["enabled"])

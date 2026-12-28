@@ -103,6 +103,38 @@ enum face_id {
 	FACE_SMEAR,
 	FACE_LOOP,
 	FACE_TRACER,
+	FACE_DYE,
+	FACE_RIPPLE,
+	FACE_MARBLE,
+	FACE_UPDRAFT,
+	FACE_TURING,
+	FACE_DRIFT,
+	FACE_POSTER,
+	FACE_DITHER,
+	FACE_PACK,
+	FACE_INTAGLIO,
+	FACE_RELIEF,
+	FACE_MOIRE,
+	FACE_STACK,
+	FACE_FACET,
+	FACE_CORRIDOR,
+	FACE_ORB,
+	FACE_LIDAR,
+	FACE_ENVELOPE,
+	FACE_RULE,
+	FACE_QUAD,
+	FACE_TRUCHET,
+	FACE_FILM,
+	FACE_REEDED,
+	FACE_ISOBAR,
+	FACE_PRESET,
+	FACE_DYNAMO,
+	FACE_VAPOR,
+	FACE_NEEDLES,
+	FACE_EMBERS,
+	FACE_SUPERSCOPE,
+	FACE_SKIN,
+	FACE_CHROME,
 	N_FACES
 };
 static const struct {
@@ -147,18 +179,63 @@ static const struct {
     {"smear", "Smear", "Smear"},
     {"loop", "Loop", "Loop"},
     {"tracer", "Tracer", "Tracer"},
+    {"dye", "Dye", "Dye"},
+    {"ripple", "Ripple", "Ripple"},
+    {"marble", "Marble", "Marble"},
+    {"updraft", "Updraft", "Updraft"},
+    {"turing", "Turing", "Turing"},
+    {"drift", "Drift", "Drift"},
+    {"poster", "Poster", "Poster"},
+    {"dither", "Dither", "Dither"},
+    {"pack", "Pack", "Pack"},
+    {"intaglio", "Intaglio", "Intaglio"},
+    {"relief", "Relief", "Relief"},
+    {"moire", "Moire", "Moire"},
+    {"stack", "Stack", "Stack"},
+    {"facet", "Facet", "Facet"},
+    {"corridor", "Corridor", "Corridor"},
+    {"orb", "Orb", "Orb"},
+    {"lidar", "Lidar", "Lidar"},
+    {"envelope", "Envelope", "Envelope"},
+    {"rule", "Rule", "Rule"},
+    {"quad", "Quad", "Quad"},
+    {"truchet", "Truchet", "Truchet"},
+    {"film", "Film", "Film"},
+    {"reeded", "Reeded", "Reeded"},
+    {"isobar", "Isobar", "Isobar"},
+    {"preset", "Preset", "Preset"},
+    {"dynamo", "Dynamo", "Dynamo"},
+    {"vapor", "Vapor", "Vapor"},
+    {"needles", "Needles", "Needles"},
+    {"embers", "Embers", "Embers"},
+    {"superscope", "Superscope", "Superscope"},
+    {"skin", "Skin", "Skin"},
+    {"chrome", "Chrome", "Chrome"},
 };
-/* gallery order, on the clock. web_ui.html keeps the same order */
-static const uint8_t gallery_order[N_FACES] = {
-    FACE_CARRIER, FACE_ECHO, FACE_AURORA, FACE_RISO, FACE_PHASE,
-    FACE_MOSH, FACE_SMEAR, FACE_LOOP, FACE_TRACER, FACE_SCOPE,
-    FACE_FERRO, FACE_GROOVE, FACE_SAND, FACE_KNIT, FACE_VANES,
-    FACE_MURMUR, FACE_HALO, FACE_SHADOW, FACE_SIGNAL, FACE_SWARM,
-    FACE_KOI, FACE_TANK, FACE_PULSE, FACE_KINDLING, FACE_AIRMAIL,
-    FACE_BLOOM, FACE_TOWN, FACE_FLIP, FACE_HORIZON, FACE_ORBIT,
-    FACE_WORDS, FACE_NIXIE, FACE_STANDBY_BOLD, FACE_FLOAT, FACE_NUMERALS_DUO,
-    FACE_WATCH_MODULAR, FACE_WATCH_ANALOG, FACE_CLASSIC, FACE_STANDBY_NIGHT,
+/* The gallery: folders by style. The first three faces are on the cover. web_ui.html has the same folders. */
+static const struct {
+	const char *name, *vibe;
+	int n;
+	uint8_t face[12];
+} folders[] = {
+    {"Players", "Feedback visualizers and player skins", 9,
+     {FACE_PRESET, FACE_DYNAMO, FACE_VAPOR, FACE_NEEDLES, FACE_EMBERS, FACE_SUPERSCOPE, FACE_SKIN, FACE_CHROME, FACE_GROOVE}},
+    {"Liquid", "Dye, water, stone and smoke that flow", 8,
+     {FACE_DYE, FACE_RIPPLE, FACE_MARBLE, FACE_UPDRAFT, FACE_TURING, FACE_DRIFT, FACE_FERRO, FACE_TANK}},
+    {"Print", "Posters, halftone, engraving and paper", 8,
+     {FACE_POSTER, FACE_DITHER, FACE_RISO, FACE_INTAGLIO, FACE_RELIEF, FACE_MOIRE, FACE_PACK, FACE_AIRMAIL}},
+    {"Depth", "Light, points and solids in space", 9,
+     {FACE_STACK, FACE_FACET, FACE_CORRIDOR, FACE_ORB, FACE_LIDAR, FACE_ENVELOPE, FACE_HALO, FACE_SHADOW, FACE_VANES}},
+    {"Pattern", "Small rules repeated: cells, tiles, glass", 8,
+     {FACE_TRUCHET, FACE_QUAD, FACE_RULE, FACE_FILM, FACE_REEDED, FACE_ISOBAR, FACE_KNIT, FACE_SAND}},
+    {"Glitch", "Torn video, echoes and raw signal", 9,
+     {FACE_MOSH, FACE_CARRIER, FACE_PHASE, FACE_ECHO, FACE_SMEAR, FACE_LOOP, FACE_TRACER, FACE_SCOPE, FACE_SIGNAL}},
+    {"Scenes", "Quiet places that live with the sky", 9,
+     {FACE_AURORA, FACE_MURMUR, FACE_KOI, FACE_HORIZON, FACE_KINDLING, FACE_BLOOM, FACE_TOWN, FACE_SWARM, FACE_PULSE}},
+    {"Classics", "Plain time, read from across the room", 11,
+     {FACE_STANDBY_BOLD, FACE_FLOAT, FACE_FLIP, FACE_NIXIE, FACE_WORDS, FACE_ORBIT, FACE_NUMERALS_DUO, FACE_WATCH_MODULAR, FACE_WATCH_ANALOG, FACE_CLASSIC, FACE_STANDBY_NIGHT}},
 };
+#define N_FOLDERS ((int)(sizeof folders / sizeof *folders))
 
 static const struct {
 	const char *hex_str;
@@ -173,6 +250,33 @@ static enum face_id cur_face = FACE_STANDBY_BOLD;
 static uint32_t cur_accent = 0xff453a;
 
 static bool time_12h = true;
+/* Where date, weather, high and low, and the song or alarm stand: 0..5 is top left .. bottom right, -1 is nowhere */
+static bool info_auto = true; /* each face has them where it was designed for */
+static signed char info_place[4] = {0, 2, 3, 5};
+static bool info_top(void) /* the user wants something above the time */
+{
+	bool any = false;
+	for (int i = 0; i < 4; i++)
+		any |= info_place[i] >= 0 && info_place[i] < 3;
+	return !info_auto && any;
+}
+static bool info_read(const char *s) /* "tl,tr,bl,br", with "off" for nowhere, or "auto" */
+{
+	static const char *const spot[] = {"tl", "tc", "tr", "bl", "bc", "br", "off"};
+	signed char want[4];
+	for (int i = 0; i < 4; i++) {
+		size_t n = strcspn(s, ",");
+		int k = 0;
+		while (k < 7 && (strlen(spot[k]) != n || strncmp(spot[k], s, n)))
+			k++;
+		if (k == 7)
+			return false;
+		want[i] = k == 6 ? -1 : k;
+		s += n + (s[n] == ',');
+	}
+	memcpy(info_place, want, sizeof info_place);
+	return true;
+}
 static char temp_unit[4] = "F";
 static enum { STYLE_HA, STYLE_METEOCONS } icon_style = STYLE_HA;
 static char cur_city[64] = "";

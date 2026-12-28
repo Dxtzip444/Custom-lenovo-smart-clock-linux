@@ -31,9 +31,12 @@ static float flash(void)
 	return s < 0 ? 0 : expf(-s * 9) + (s > .22f ? .7f * expf(-(s - .22f) * 7) : 0);
 }
 /* Date on the left, weather in the middle, alarm on the right. Shared by most faces. */
+static bool wm_info(const char *f, int size, uint32_t c, int y, bool plate);
 static void footer(int y, uint32_t col, bool icon)
 {
 	char s[96];
+	if (wm_info("SemiBold", 27, col, y, true))
+		return;
 	foot = box(face, 0, y, 800, 66, 0, 0);
 	lv_obj_set_style_bg_opa(foot, 0, 0);
 	snprintf(s, sizeof s, "%s%s", today, !time_12h ? "" : tm_now.tm_hour >= 12 ? "   PM" : "   AM");
