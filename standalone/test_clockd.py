@@ -157,6 +157,35 @@ class TestClock(unittest.TestCase):
                 d.scheduler_tick(datetime.fromtimestamp(later + 540))
                 self.assertEqual(d.alarm_runtime["state"], "idle")
 
+    def test_unanswered_music_does_not_queue_itself_or_stack_missed_days(self):
+        first, second, old = d.config["alarms"]
+        first.update(enabled=True, days="Every day", hour=7, minute=0,
+                     source_type="spotify", spotify_uri="spotify:playlist:x")
+        second.update(enabled=True, days="Every day", hour=7, minute=5)
+        old.update(enabled=True, days="Mon", hour=7, minute=10)
+        for day in (5, 6, 7):  # Monday through Wednesday
+            for minute in (0, 5, 10):
+                d.scheduler_tick(datetime(2026, 1, day, 7, minute))
+                self.assertEqual(d.alarm_runtime["alarm_id"], 1)
+        self.assertTrue(d.stop_alarm()["ok"])
+        now = datetime(2026, 1, 7, 7, 11)
+        d.scheduler_tick(now)
+        self.assertEqual(d.alarm_runtime["alarm_id"], 2)
+        self.assertTrue(d.stop_alarm()["ok"])
+        d.scheduler_tick(now)
+        self.assertEqual(d.alarm_runtime["state"], "idle")
+        d.scheduler_tick(datetime(2026, 1, 8, 7, 0))
+        self.assertEqual(d.alarm_runtime["alarm_id"], 1)
+
+    def test_next_day_trigger_during_music_does_not_undo_stop(self):
+        d.config["alarms"][0].update(enabled=True, days="Every day", hour=7, minute=0,
+                                     sound_file="Morning.mp3")
+        d.scheduler_tick(datetime(2026, 1, 1, 7))
+        d.scheduler_tick(datetime(2026, 1, 2, 7))
+        self.assertTrue(d.stop_alarm()["ok"])
+        d.scheduler_tick(datetime(2026, 1, 2, 7, 0, 1))
+        self.assertEqual(d.alarm_runtime["state"], "idle")
+
     def test_case_taps_do_not_snooze_music(self):
         path = ROOT / "overlay/etc/clock/keys.conf"
         actions = dict(line.split("=", 1) for line in path.read_text().splitlines()
@@ -242,6 +271,11 @@ class TestClock(unittest.TestCase):
         self.assertEqual([c.args[0] for c in d.spotify_api.call_args_list],
                          ["/player/play", "/status", "/player/repeat_track", "/status", "/player/pause", "/status"])
         self.assertTrue(d.alarm_runtime["started_spotify"])
+        d.spotify_api.side_effect = [(200, {}), (200, {"paused": True}), (200, {})]
+        with d.alarm_lock:
+            self.assertTrue(d.silence_locked())
+        self.assertEqual(d.spotify_api.call_args.args, ("/player/repeat_track", "POST", {"repeat_track": False}))
+        self.assertIsNone(d.alarm_runtime["spotify_repeat"])
 
     def test_snooze_does_not_block_a_second_alarm(self):
         d.trigger_alarm(dict(d.config["alarms"][0], math="hard"))
@@ -649,6 +683,86 @@ class TestClock(unittest.TestCase):
                 self.assertIn(("/player/shuffle_context", {"shuffle_context": True}), calls)
                 self.assertEqual([payload for path, payload in calls if path == "/player/repeat_context"],
                                  [{"repeat_context": True}, {"repeat_context": False}])
+
+    def test_soloist_shuffle_start_and_recovery(self):
+        uri = "spotify:playlist:abc"
+
+        def status(pos, repeat, shuffle, song="first"):
+            return 200, {"context_uri": uri, "repeat_context": repeat, "shuffle_context": shuffle,
+                         "track": {"uri": "spotify:track:" + song, "position": pos}}
+
+        ok = (200, None)
+        stop = threading.Event()
+        d.spotify_api.side_effect = [
+            ok, status(100, False, False), ok, (503, None),  # shuffle failed
+            status(350, True, False), ok, status(600, True, True), ok,  # advance once
+            status(100, False, False, "second"), ok, ok,  # recover both settings
+            status(1100, True, True, "second")]
+        with mock.patch.object(d.soloist, "ENABLED", Path(d.SOUNDS_DIR)), \
+                mock.patch.object(stop, "wait", side_effect=[False] * 5 + [True]):
+            d.spotify_alarm({"spotify_uri": uri, "daily_new_song": True}, stop)
+        self.assertEqual([c.args[0] for c in d.spotify_api.call_args_list], [
+            "/player/play", "/status", "/player/repeat_context", "/player/shuffle_context",
+            "/status", "/player/shuffle_context", "/status", "/player/next",
+            "/status", "/player/repeat_context", "/player/shuffle_context", "/status"])
+
+    def test_soloist_never_skips_on_late_shuffle_confirmation(self):
+        uri = "spotify:playlist:abc"
+        stop = threading.Event()
+        state = {"context_uri": uri, "track": {"uri": "spotify:track:x", "position": 3000},
+                 "repeat_context": True, "shuffle_context": True}
+        d.spotify_api.side_effect = [(200, None), (200, state)]
+        with mock.patch.object(d.soloist, "ENABLED", Path(d.SOUNDS_DIR)), \
+                mock.patch.object(stop, "wait", side_effect=[False, True]):
+            d.spotify_alarm({"spotify_uri": uri, "daily_new_song": True}, stop)
+        self.assertEqual([c.args[0] for c in d.spotify_api.call_args_list], ["/player/play", "/status"])
+
+    def test_playlist_corrects_stale_player_settings(self):
+        uri = "spotify:playlist:abc"
+        for official in (False, True):
+            with self.subTest(official=official), mock.patch.object(
+                    d.soloist, "ENABLED", Path(d.SOUNDS_DIR if official else d.CONFIG_FILE)):
+                stop = threading.Event()
+
+                def player(path, *args, **kwargs):
+                    if path == "/status":
+                        return 200, {"context_uri": uri, "repeat_track": True, "shuffle_context": True,
+                                     "track": {"uri": "spotify:track:first", "position": 100}}
+                    if path == "/player/repeat_track":
+                        return 503, None
+                    return 200, None
+
+                d.spotify_api.reset_mock()
+                d.spotify_api.side_effect = player
+                with mock.patch.object(stop, "wait", side_effect=[False, True]):
+                    d.spotify_alarm({"spotify_uri": uri, "daily_new_song": False}, stop)
+                calls = d.spotify_api.call_args_list
+                after_status = calls[next(i for i, c in enumerate(calls) if c.args[0] == "/status") + 1:]
+                settings = [c.args[2] for c in after_status]
+                self.assertIn({"shuffle_context": False}, settings)
+                self.assertIn({"repeat_context": True}, settings)
+                if not official:
+                    self.assertIn({"repeat_track": False}, settings)
+
+    def test_stop_during_playlist_start_does_not_change_repeat_or_skip(self):
+        uri = "spotify:playlist:abc"
+        a = dict(d.config["alarms"][0], source_type="spotify", spotify_uri=uri)
+        d.trigger_alarm(a)
+        stop = d.alarm_runtime["stop_event"]
+
+        def playing(path, *args, **kwargs):
+            if path == "/status":
+                self.assertTrue(d.stop_alarm()["ok"])
+                return 200, {"context_uri": uri, "track": {"uri": "spotify:track:x", "position": 50},
+                             "repeat_context": True, "shuffle_context": True}
+            return 200, None
+
+        d.spotify_api.side_effect = playing
+        with mock.patch.object(d.soloist, "ENABLED", Path(d.SOUNDS_DIR)), \
+                mock.patch.object(stop, "wait", return_value=False), mock.patch.object(d, "ensure_quiet", return_value=True):
+            d.spotify_alarm(a, stop)
+        self.assertEqual([c.args[0] for c in d.spotify_api.call_args_list], ["/player/play", "/status"])
+        self.assertTrue(stop.is_set())
 
     def test_soloist_alarm_selection_can_be_cancelled(self):
         stop = threading.Event()
