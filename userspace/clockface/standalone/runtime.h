@@ -338,7 +338,12 @@ static void read_settings(void)
 			california = !strcmp(v, "california");
 		else if (!strcmp(line, "info"))
 			info_auto = !info_read(v);
-		else if (!strcmp(line, "ip"))
+		else if (!strcmp(line, "v2_faces")) { /* ferro,carrier,... */
+			memset(face_v2, 0, sizeof face_v2);
+			for (char *id = strtok(v, ","); id; id = strtok(NULL, ","))
+				for (int i = 0; i < N_FACES; i++)
+					face_v2[i] |= !strcmp(id, face_defs[i].id);
+		} else if (!strcmp(line, "ip"))
 			COPY(cur_ip, v);
 		else if (!strcmp(line, "city"))
 			COPY(cur_city, v);
@@ -353,6 +358,8 @@ static void read_settings(void)
 		settings(view);
 	else if (view == LAYOUT)
 		info_page(NULL);
+	else if (view == VERSIONS)
+		versions(version_of);
 }
 static bool weather_old(const char *path)
 {

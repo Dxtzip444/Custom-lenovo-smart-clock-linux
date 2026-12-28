@@ -3,6 +3,7 @@
  *   preview OUT_DIR [face=pulse] [cond=rainy] [temp=72] [time=10:47:57] [frames=60] [step=66] ...
  *   preview OUT_DIR face=carrier sound=/path/song.wav [from=3.5] [media=playing]    what the speaker plays
  *   preview OUT_DIR face=carrier sound=/path/chime.wav ring=1                       the alarm screen
+ *   preview OUT_DIR face=carrier v=2 ...                                            its second version
  * A sound is 48 kHz 16 bit stereo WAV and starts with the first image. Nothing is ever played.
  * Writes OUT_DIR/0000.ppm ... and prints the CPU time per frame. See tools/preview_faces.py.
  */
@@ -92,6 +93,10 @@ static void run(int ms)
 		lv_timer_handler();
 	}
 }
+static int by_size(const void *a, const void *b)
+{
+	return (*(const float *)a > *(const float *)b) - (*(const float *)a < *(const float *)b);
+}
 static void shoot(const char *path)
 {
 	FILE *f = fopen(path, "wb");
@@ -170,11 +175,13 @@ int main(int argc, char **argv)
 	put(UI_SOUNDS_FILE, "chime.wav\n");
 	put(UI_SETTINGS_FILE,
 	    "face=%s\ninfo=%s\naccent=%s\ntime_format=%s\nweather_bg=%s\nclock_anim=%s\nnight_mode_manual=%s\n"
-	    "icon_style=%s\nnumerals=%s\nsp_connected=1\n",
+	    "icon_style=%s\nnumerals=%s\nsp_connected=1\nv2_faces=%s\n",
 	    OPT("face", "standby_bold"), OPT("info", "auto"), OPT("accent", "#ff9f0a"), OPT("format", "12"), OPT("scene", "1"),
-	    OPT("motion", "1"), OPT("night", "0"), OPT("icons", "ha"), OPT("numerals", "arabic"));
+	    OPT("motion", "1"), OPT("night", "0"), OPT("icons", "ha"), OPT("numerals", "arabic"),
+	    atoi(OPT("v", "1")) == 2 ? OPT("face", "standby_bold") : OPT("v2", ""));
 
 	bool bench = *OPT("bench", ""); /* time only, no images */
+	crew = atoi(OPT("cores", "1"));
 	fix.line_length = PH * 4;
 	var.xres = PH;
 	fb_fd = -1;
@@ -197,7 +204,9 @@ int main(int argc, char **argv)
 	setup_ui();
 	if (*OPT("panel", "")) {
 		home();
-		if (strcmp(OPT("panel", ""), "brightness"))
+		if (!strcmp(OPT("panel", ""), "versions"))
+			versions(cur_face);
+		else if (strcmp(OPT("panel", ""), "brightness"))
 			settings(!strcmp(OPT("panel", ""), "style") ? STYLE : GALLERY);
 		for (int i = 0; i < N_FOLDERS; i++)
 			if (!strcmp(OPT("panel", ""), folders[i].name)) {
@@ -215,12 +224,37 @@ int main(int argc, char **argv)
 	}
 	int frames = atoi(OPT("frames", "1")), step = atoi(OPT("step", "66"));
 	struct timespec a, b;
+	if (bench) { /* as on the clock: the face decides when it draws, and slows down when it takes too much */
+		static float took[20000];
+		int n = 0, ms = frames * step;
+		double total = 0, wall = 0, seen = fx.t;
+		struct timespec c, d, e, f_;
+		for (int i = 0; i < ms / 11; i++) {
+			clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c);
+			clock_gettime(CLOCK_MONOTONIC, &e);
+			run(11);
+			clock_gettime(CLOCK_MONOTONIC, &f_);
+			clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &d);
+			double used = (f_.tv_sec - e.tv_sec) * 1e3 + (f_.tv_nsec - e.tv_nsec) / 1e6;
+			wall += used;
+			total += (d.tv_sec - c.tv_sec) * 1e3 + (d.tv_nsec - c.tv_nsec) / 1e6;
+			if (seen != fx.t && n < 20000)
+				took[n++] = used;
+			seen = fx.t;
+			if (!(i % 90))
+				wait_painter();
+		}
+		qsort(took, n, sizeof *took, by_size);
+		printf("%-8s V%d %d cores  %5.2f ms a frame, 95%% under %5.2f, slowest %5.2f | %4.1f frames/s | %5.1f%% of a core, %5.2f ms a frame\n", face_defs[cur_face].id, 1 + is_v2(cur_face), crew,
+		       wall / LV_MAX(n, 1), took[n * 95 / 100], took[LV_MAX(n - 1, 0)], n * 1000. / ms, total * 100 / ms, total / LV_MAX(n, 1));
+		fflush(stdout);
+		_exit(0);
+	}
 	double total = 0;
 	for (int i = 0; i < frames; i++) {
 		char name[32];
 		snprintf(name, sizeof name, "%04d.ppm", i);
-		if (!bench)
-			shoot(name);
+		shoot(name);
 		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a);
 		run(step);
 		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b);

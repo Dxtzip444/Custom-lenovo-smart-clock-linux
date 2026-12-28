@@ -189,7 +189,7 @@ static void truchet_step(void)
 			*a = wm.enter || fx.still ? to : *a < to ? fminf(*a + fx.dt * 4.5f, to) : fmaxf(*a - fx.dt * 4.5f, to);
 		}
 	uint8_t(*at)[PW] = wm_b[0];
-	for (int j = 0; j < (rows + TC_S - 1) / TC_S; j++)
+	CREW(1) for (int j = 0; j < (rows + TC_S - 1) / TC_S; j++)
 		for (int i = 0; i < 16; i++) {
 			float a = angle[j][i];
 			if (a <= 0 || a >= 1) {
@@ -271,7 +271,7 @@ static void film_step(void)
 	for (int k = 0; k < 6; k++)
 		ring[k][2] = ring[k][2] > 0 ? ring[k][2] + fx.dt * 150 : 0;
 	float t = fx.t * (.018f + .05f * wm.wind), slant = wm.wx * wm.wind * .5f, thin = .50f + .10f * sinf(fx.t * .07f) + .10f * wm.bass, fold = .10f + .05f * wm.wind + .07f * wm.mid;
-	for (int y = 0; y < rows; y++) {
+	CREW(8) for (int y = 0; y < rows; y++) {
 		v4f Y = {y, y, y, y};
 		float sag = .55f * (y / (float)rows - .5f); /* it drains downwards */
 		for (int x = 0; x < FW; x += 4) {
@@ -336,7 +336,7 @@ static void reeded_step(void)
 		bend[x] = (r + .5f) * RE_W - in * (22 + 64 * swell[r]) + 6 * wm.wet * sinf(t * 2 + r * 1.7f);
 	}
 	rgb_t a = hx(s[0]), b = hx(s[1]);
-	for (int j = 0; j < n; j++) {
+	CREW(8) for (int j = 0; j < n; j++) {
 		float y = j * 4, q = smooth(0, FH, y);
 		rgb_t base = mixc(a, b, q);
 		for (int x = 0; x < FW; x += 4) {
@@ -355,7 +355,7 @@ static void reeded_step(void)
 		float in = (x % RE_W + .5f) / (RE_W / 2.f) - 1, sw = swell[x / RE_W];
 		shade[x] = (1.02f - .34f * in * in * in * in) + (.16f + .30f * sw * wm.live) * expf(-(in + .52f) * (in + .52f) * 26) + .5f * fminf(wm.bolt, 1);
 	}
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		float u = (y & 3) * .25f;
 		const float(*p)[FW + 8] = thin[y / 4], (*q)[FW + 8] = thin[LV_MIN(y / 4 + 1, n - 1)];
 		for (int x = 0; x < FW; x += 4) {
@@ -380,13 +380,12 @@ static void reeded_step(void)
 					wm_c[(int)y + i][LV_MIN(x + w, FW - 1)] = dy_mix(wm_c[(int)y + i][LV_MIN(x + w, FW - 1)], 0xffffff, wm.white ? 190 : 30 + 130 * i / len);
 	}
 	wm_blit_rgb(rows);
-	for (int y = 0; y < rows * 2; y++) { /* the time is ground into the rods and takes their light */
-		static uint8_t pale[PW];
+	uint8_t pale[PW];
+	for (int x = 0; x < PW; x++)
+		pale[x] = 255 * clampf(.80f + (shade[x / 2] - .85f) * .9f, .70f, 1);
+	CREW(16) for (int y = 0; y < rows * 2; y++) { /* the time is ground into the rods and takes their light */
 		const uint8_t *m = wm_in[y];
-		if (!y)
-			for (int x = 0; x < PW; x++)
-				pale[x] = 255 * clampf(.80f + (shade[x / 2] - .85f) * .9f, .70f, 1);
-		static uint8_t both[PW] __attribute__((aligned(16)));
+		uint8_t both[PW] __attribute__((aligned(16)));
 		for (int x = 0; x < PW; x++)
 			both[x] = m[x] * pale[x] >> 8;
 		fx_row(0, y, PW, wm.white > 0 ? 0x1b3f66 : 0xffffff, both, 257, false);
@@ -407,7 +406,6 @@ static void isobar_paint(uint32_t *out, const struct sky_job *j)
 }
 static void isobar_step(void)
 {
-	static float f[2][PW + 8] __attribute__((aligned(16)));
 	static float roll;
 	wm_begin();
 	wm_time((struct wm_type){"Bold", st(286, 192), st(178, 118), st(56, 40), st(330, 178), 400, 0});
@@ -423,7 +421,7 @@ static void isobar_step(void)
 		bump[k][2] = (k == 0 ? .30f * wm.bass : k == 1 ? -.30f * wm.mid : .34f * wm.high) + .05f * sinf(fx.t * .5f + k);
 	}
 	int half = rows / 2 + 1;
-	for (int y = 0; y < half; y++) {
+	CREW(8) for (int y = 0; y < half; y++) {
 		v4f Y = {y, y, y, y};
 		for (int x = 0; x < FW + 4; x += 4) {
 			v4f X = {x, x + 1, x + 2, x + 3}, u = X * .0026f, v = Y * .0040f + X * .0007f * tilt;
@@ -445,20 +443,23 @@ static void isobar_step(void)
 	} while (0)
 	uint32_t low = c[0], high = fx_mix(c[1], temp_color(fx.celsius), .10f), line = c[2];
 	v4u tone[2] = {fx_v4(low), fx_v4(high)};
-	ROW(f[0], 0);
-	for (int y = 0; y < rows; y++) {
-		float *now = f[y & 1], *next = f[~y & 1];
-		ROW(next, y + 1);
-		for (int x = 0; x < PW; x += 4) {
-			v4f h = *(v4f *)&now[x], gx = *(v4f *)&now[x + 1] - h, gy = *(v4f *)&next[x] - h, at = v_floor(h + .5f), away = v_abs(h - at), slope = v_sqrt(gx * gx + gy * gy + 1e-6f);
-			v4i n = __builtin_convertvector(at + 400, v4i), fourth = (n & 3) == 0;
-			v4f wide = (v4f)(((v4i)(v4f){1.35f, 1.35f, 1.35f, 1.35f} & fourth) | ((v4i)(v4f){.62f, .62f, .62f, .62f} & ~fourth)); /* every fourth is bold */
-			v4f a = v_clamp(wide + .5f - away / slope) * (.88f - .25f * wm.haze), k = v_clamp(v_floor(h) * (1 / many));
-			v4u v = wm_blend(wm_blend(tone[0], tone[1], v_alpha(k)), fx_v4(line), v_alpha(a));
-			const v4f *far = (const v4f *)&wm_far[LV_MIN(y, FE_H - 1)][x];
-			if ((*far)[0] > -9 || (*far)[3] > -9) /* lines stop short of lettering, as on charts */
-				v = wm_blend(v, fx_v4(fx_mix(low, high, .5f)), v_alpha((*far + 8) * .5f));
-			wm_store(x, y, v);
+	CREW(1) for (int top = 0; top < rows; top += 16) {
+		float f[2][PW + 8] __attribute__((aligned(16)));
+		ROW(f[0], top);
+		for (int y = top; y < LV_MIN(top + 16, rows); y++) {
+			float *now = f[y & 1], *next = f[~y & 1];
+			ROW(next, y + 1);
+			for (int x = 0; x < PW; x += 4) {
+				v4f h = *(v4f *)&now[x], gx = *(v4f *)&now[x + 1] - h, gy = *(v4f *)&next[x] - h, at = v_floor(h + .5f), away = v_abs(h - at), slope = v_sqrt(gx * gx + gy * gy + 1e-6f);
+				v4i n = __builtin_convertvector(at + 400, v4i), fourth = (n & 3) == 0;
+				v4f wide = (v4f)(((v4i)(v4f){1.35f, 1.35f, 1.35f, 1.35f} & fourth) | ((v4i)(v4f){.62f, .62f, .62f, .62f} & ~fourth)); /* every fourth is bold */
+				v4f a = v_clamp(wide + .5f - away / slope) * (.88f - .25f * wm.haze), k = v_clamp(v_floor(h) * (1 / many));
+				v4u v = wm_blend(wm_blend(tone[0], tone[1], v_alpha(k)), fx_v4(line), v_alpha(a));
+				const v4f *far = (const v4f *)&wm_far[LV_MIN(y, FE_H - 1)][x];
+				if ((*far)[0] > -9 || (*far)[3] > -9) /* lines stop short of lettering, as on charts */
+					v = wm_blend(v, fx_v4(fx_mix(low, high, .5f)), v_alpha((*far + 8) * .5f));
+				wm_store(x, y, v);
+			}
 		}
 	}
 #undef ROW

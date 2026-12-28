@@ -28,6 +28,9 @@ struct face_op {
 	bool scene, hears;
 };
 static const struct face_op face_ops[N_FACES];
+static void (*face_step(int f))(void); /* the calm or the wild version */
+static int face_ms(int f);
+static void (*face_paint(int f))(uint32_t *out, const struct sky_job *j);
 static pthread_mutex_t sky_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sky_cond = PTHREAD_COND_INITIALIZER;
 static struct sky_job sky_job;
@@ -92,7 +95,7 @@ static void *paint_sky(void *unused)
 		default:
 			if (j.style < OWN_SKY)
 				continue;
-			face_ops[j.style - OWN_SKY].paint(tmp, &j);
+			face_paint(j.style - OWN_SKY)(tmp, &j);
 		}
 		pthread_mutex_lock(&sky_mu);
 		if (seen == requested) {
@@ -167,7 +170,7 @@ static void backdrop(void)
 	}
 	const struct face_op *op = &face_ops[cur_face];
 	if (op->paint)
-		style = OWN_SKY + cur_face;
+		style = OWN_SKY + cur_face + (is_v2(cur_face) ? N_FACES : 0);
 	else if (op->layout)
 		style = 0;
 	if (sc == CLOUDS || (op->layout && (!op->scene || (sc != WX_SNOW && sc != WX_RAIN))))
@@ -217,15 +220,17 @@ static double fx_now(void) /* network time may set the clock back while a face i
 static void fx_draw(void)
 {
 	fx_restore();
-	face_ops[cur_face].step();
+	face_step(cur_face)();
 }
 static void fx_frame(float dt)
 {
 	static bool listening;
 	bool hears = fx_live && face_ops[cur_face].hears && !fx.still;
-	if (hears && dt > 0)
+	crew_call(hears && snd.on);
+	if (hears && dt > 0) {
 		snd_tick(dt, !strcmp(alarm_state, "ringing"));
-	else if (listening && !hears)
+		ear_tick(dt, fx.t, fx.wind);
+	} else if (listening && !hears)
 		snd_off();
 	listening = hears;
 	if (fx_live) {
@@ -248,8 +253,10 @@ static void fx_redraw(void)
 }
 static void step_scene(lv_timer_t *timer)
 {
-	if (!home_visible() && !ring_live())
+	if (!home_visible() && !ring_live()) {
+		crew_call(false);
 		return;
+	}
 	pthread_mutex_lock(&sky_mu);
 	if (background && complete == requested && shown != complete) {
 		shown = complete;
@@ -258,23 +265,26 @@ static void step_scene(lv_timer_t *timer)
 	}
 	pthread_mutex_unlock(&sky_mu);
 	bool moving = fx_live && !fx.still;
-	if ((night && !ring_live()) || (!moving && (!wx_scene || shown != requested)))
+	if ((night && !ring_live()) || (!moving && (!wx_scene || shown != requested))) {
+		crew_call(false);
 		return;
+	}
 	static uint32_t last, window;
 	static double cpu;
 	static float slow = 1;
 	static int face_seen = -1;
 	struct timespec ts;
 	uint32_t now = tick_ms();
-	int want = moving	 ? face_ops[cur_face].ms
+	int want = moving	 ? face_ms(cur_face)
 		   : wx_scene == WX_STARS || wx_scene == WX_SUN ? 100
 							       : 67;
 	if (moving && fx.since < 2) /* digits are rolling */
 		want = LV_MIN(want, 33);
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
 	double used = ts.tv_sec * 1000. + ts.tv_nsec / 1e6;
-	if (face_seen != (int)cur_face) {
-		face_seen = cur_face;
+	int drawn = cur_face + (is_v2(cur_face) ? N_FACES : 0);
+	if (face_seen != drawn) {
+		face_seen = drawn;
 		slow = 1;
 		window = now;
 		cpu = used;
@@ -539,11 +549,18 @@ static void nixie(int i, int d, bool animate)
 #include "faces_form.h"
 #include "faces_code.h"
 #include "faces_player.h"
+#include "faces_wild_a.h"
+#include "faces_wild_b.h"
 static void render_face(void)
 {
 	static char old[6];
-	static int previous = -1;
+	static int previous = -1, version, turn;
 	static bool rang;
+	if (version != is_v2(cur_face)) { /* the two share buffers: neither may trust what it left there */
+		version = is_v2(cur_face);
+		turn = (turn + 1) % 26;
+		previous = -1;
+	}
 	bool changing = previous == cur_face && animate_clock() && (home_visible() || ring_live());
 	if (previous != cur_face) {
 		fx_entered = fx_clock();
@@ -559,7 +576,7 @@ static void render_face(void)
 	int h = time_12h ? ((tm_now.tm_hour + 11) % 12 + 1) : tm_now.tm_hour;
 	snprintf(hour, sizeof hour, "%02d", h);
 	snprintf(mins, sizeof mins, "%02d", tm_now.tm_min);
-	snprintf(four, sizeof four, "%02d%02d%s", h, tm_now.tm_min, time_12h ? "h" : "");
+	snprintf(four, sizeof four, "%02d%02d%c", h, tm_now.tm_min, (time_12h ? 'a' : 'A') + turn); /* what else the picture of the time depends on */
 	changing = changing && strncmp(old, four, 4);
 	COPY(fx.was, changing || fx_now() - fx_changed < 5 ? fx.was : four);
 	if (changing) {
@@ -571,7 +588,7 @@ static void render_face(void)
 	strftime(date, sizeof date, "%A, %B %e", &tm_now);
 	if (face_ops[cur_face].layout) {
 		if (!fx.ring)
-			face_ops[cur_face].layout();
+			(is_v2(cur_face) && wild_ops[cur_face].layout ? wild_ops[cur_face].layout : face_ops[cur_face].layout)();
 		previous = cur_face;
 		COPY(old, four);
 		return;
@@ -773,3 +790,15 @@ static const struct face_op face_ops[N_FACES] = {
     [FACE_SKIN] = {skin_paint, 0, skin_layout, skin_step, 40, .hears = true},
     [FACE_CHROME] = {chrome_paint, 0, chrome_layout, chrome_step, 33, .hears = true},
 };
+static void (*face_step(int f))(void)
+{
+	return is_v2(f) ? wild_ops[f].step : face_ops[f].step;
+}
+static int face_ms(int f)
+{
+	return is_v2(f) ? wild_ops[f].ms : face_ops[f].ms;
+}
+static void (*face_paint(int f))(uint32_t *out, const struct sky_job *j) /* f + N_FACES: version 2 */
+{
+	return f < N_FACES ? face_ops[f].paint : wild_ops[f - N_FACES].paint;
+}

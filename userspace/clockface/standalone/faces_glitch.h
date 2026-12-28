@@ -69,7 +69,7 @@ static void mosh_step(void)
 	uint32_t(*to)[PW] = mo_film[page];
 	int rows = st(MO_H, 192) / 16;
 	float live = snd.live, kick = snd.beat * live, epoch = gl_epoch(), push = live * (3 + 9 * snd.level + 30 * kick) + (1 - live) * (fx.still ? 5 : 1.2f + .05f * fx.wind);
-	for (int by = 0; by < rows; by++)
+	CREW(1) for (int by = 0; by < rows; by++)
 		for (int bx = 0; bx < PW / 16; bx++) {
 			/* the vector, the same for a patch of blocks */
 			float turn = 4 * M_PI * vnoise(bx * .10f + epoch * 3.7f, by * .16f + epoch), gate = smooth(.38f, .62f, vnoise(bx * .3f + epoch * 5.1f, by * .55f));
@@ -122,7 +122,7 @@ static void mosh_step(void)
 	left = 0;
 	/* the time itself, torn into slices when it is struck */
 	int split = lroundf(live * (1 + 8 * kick * kick));
-	for (int y = 0; y < rows * 16; y++) {
+	CREW(16) for (int y = 0; y < rows * 16; y++) {
 		int slice = y / 16, dx = 0;
 		if (h2(slice / 2, epoch + 77) < .30f)
 			dx = lroundf((h2(slice / 2, epoch + 31) - .5f) * 130 * kick * kick * kick);

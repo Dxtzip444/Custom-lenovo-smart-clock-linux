@@ -43,10 +43,11 @@ clean:
 standalone: $(OUT)/smartclock $(OUT)/nixie/.ready
 
 $(OUT)/smartclock: $(OUT)/standalone.o $(OUT)/liblvgl.a
-	$(CXX) -o $@ $^ $(LDFLAGS) -lpthread
+	$(CXX) -fopenmp -o $@ $^ $(LDFLAGS) -lpthread
 
 # The moving faces draw most of the pixels themselves: tune for the clock's own Cortex-A35.
-$(OUT)/standalone.o $(OUT)/touch-test.o: CFLAGS += -O3 -mcpu=cortex-a35
+# OpenMP spreads the heavy ones over several cores, see standalone/crew.h.
+$(OUT)/standalone.o $(OUT)/touch-test.o: CFLAGS += -O3 -mcpu=cortex-a35 -fopenmp
 
 $(OUT)/standalone.o: standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h $(wildcard meteocons/*.json ha-icons/*.png)
 	@mkdir -p $(dir $@)
@@ -78,7 +79,7 @@ touch-part-%: $(OUT)/touch-test
 	$(AARCH64_RUNNER) $< $*
 
 $(OUT)/touch-test: $(OUT)/touch-test.o $(OUT)/liblvgl.a | $(OUT)/art/.ready
-	$(CXX) -o $@ $^ $(LDFLAGS) -lpthread
+	$(CXX) -fopenmp -o $@ $^ $(LDFLAGS) -lpthread
 
 $(OUT)/touch-test.o: standalone/test_touch.c standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h
 	@mkdir -p $(dir $@)
@@ -94,6 +95,13 @@ test-sound: standalone/test_sound.c standalone/sound.h standalone/paint.h
 	$(OUT)/test_sound
 .PHONY: test-sound
 
+# The same for what the wild faces take out of a song: kick, snare, hats, tempo, stereo, chord and drops.
+test-ears: standalone/test_ears.c standalone/test_sound.c standalone/ears.h standalone/sound.h standalone/paint.h
+	@mkdir -p $(OUT)
+	$(HOSTCC) -O2 -Wall -Wno-unused-function -o $(OUT)/test_ears $< -lm
+	$(OUT)/test_ears
+.PHONY: test-ears
+
 # Render any face to images on the build host, no clock needed. See tools/preview_faces.py.
 #   make LVGL=... HOSTOUT=... preview
 HOSTOUT ?= $(OUT)-host
@@ -104,11 +112,11 @@ ART ?= $(ART_OUT)
 preview: $(HOSTOUT)/preview
 
 $(HOSTOUT)/preview: $(HOSTOUT)/preview.o $(HOSTOUT)/liblvgl.a | $(OUT)/art/.ready
-	$(HOSTCXX) -o $@ $^ -lm -lpthread
+	$(HOSTCXX) -fopenmp -o $@ $^ -lm -lpthread
 
 $(HOSTOUT)/preview.o: standalone/preview.c standalone/main.c ../brightness.h $(wildcard standalone/*.h) lv_conf.h
 	@mkdir -p $(dir $@)
-	$(HOSTCC) $(HOST_CFLAGS) -DART_DIR='"$(ART)"' -c -o $@ $<
+	$(HOSTCC) $(HOST_CFLAGS) -fopenmp -DART_DIR='"$(ART)"' -c -o $@ $<
 
 $(HOSTOUT)/liblvgl.a: $(HOST_OBJS)
 	@ar rcs $@ $^

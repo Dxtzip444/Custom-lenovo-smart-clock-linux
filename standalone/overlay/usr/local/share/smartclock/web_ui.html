@@ -44,6 +44,10 @@
   .folder .cover img { width: 100%; height: 76px; object-fit: cover; display: block; }
   .folder strong { font-size: 17px; }
   .face-name { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .face-open { color: inherit; font: inherit; background: none; border: 0; padding: 0; width: 100%; cursor: pointer; }
+  .vers { display: flex; gap: 6px; margin-top: 8px; }
+  .ver { flex: 1; }
+  .ver.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
   .swatch { width: 40px; height: 40px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
   .swatch.active { border-color: #fff; transform: scale(1.1); }
@@ -394,6 +398,7 @@ const FOLDERS = [
 const INFO_ITEMS = ['Date', 'Weather', 'High, low', 'Song, alarm'];
 const INFO_SPOTS = [['tl','Top left'],['tc','Top middle'],['tr','Top right'],['bl','Bottom left'],['bc','Bottom middle'],['br','Bottom right'],['off','Hidden']];
 let openFolder = null;
+const TWO_VERSIONS = 'carrier echo aurora riso phase mosh smear loop tracer scope ferro groove sand knit vanes murmur'.split(' ');
 const COLORS = ['#ff453a','#ff9f0a','#ffd60a','#30d158','#0a84ff','#bf5af2','#1db954','#ffffff'];
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 let STATE = null, PLAYLISTS = [], lastSig = '', volDragging = false;
@@ -574,6 +579,8 @@ async function refresh(force) {
   renderSettings(cfg);
 }
 
+const isV2 = (cfg, id) => TWO_VERSIONS.includes(id) && (cfg.v2_faces || []).includes(id);
+const thumb = (cfg, id) => '/thumb/' + id + (isV2(cfg, id) ? '_v2' : '');
 function renderFaces(cfg) {
   const fg = document.getElementById('faceGrid');
   fg.replaceChildren();
@@ -583,17 +590,22 @@ function renderFaces(cfg) {
   if (folder) {
     document.getElementById('folderName').textContent = folder.name;
     document.getElementById('folderVibe').textContent = folder.vibe;
-    folder.faces.forEach(([id, name]) => fg.appendChild(
-      el('button', { class: 'face-card' + (cfg.face === id ? ' active' : ''), onclick: () => saveSetting({ face: id }) },
-        el('img', { class: 'face-thumb', alt: '', src: '/thumb/' + id, style: 'width:100%;height:auto' }),
-        el('div', { class: 'face-name' }, name))));
+    folder.faces.forEach(([id, name]) => {
+      const two = TWO_VERSIONS.includes(id), v2 = isV2(cfg, id), look = 'face-card' + (cfg.face === id ? ' active' : '');
+      const open = el('button', { class: two ? 'face-open' : look, onclick: () => saveSetting({ face: id }) },
+        el('img', { class: 'face-thumb', alt: '', src: thumb(cfg, id), style: 'width:100%;height:auto' }),
+        el('div', { class: 'face-name' }, name));
+      const pick = v => el('button', { class: 'btn sm ver' + (v2 === (v === 2) ? ' on' : ''), 'aria-pressed': String(v2 === (v === 2)),
+        'aria-label': name + ' version ' + v, onclick: () => saveSetting({ face: id, version: v }) }, 'V' + v);
+      fg.appendChild(two ? el('div', { class: look }, open, el('div', { class: 'vers' }, pick(1), pick(2))) : open);
+    });
     return;
   }
   FOLDERS.forEach((f, i) => {
     const now = f.faces.find(([id]) => id === cfg.face);
     const cover = (now ? [now] : []).concat(f.faces.filter(x => x !== now)).slice(0, 3);
     fg.appendChild(el('button', { class: 'folder' + (now ? ' active' : ''), onclick: () => showFolder(i) },
-      el('div', { class: 'cover' }, ...cover.map(([id]) => el('img', { alt: '', src: '/thumb/' + id }))),
+      el('div', { class: 'cover' }, ...cover.map(([id]) => el('img', { alt: '', src: thumb(cfg, id) }))),
       el('div', { class: 'row' }, el('strong', null, f.name), el('span', { class: 'muted' }, now ? now[1] : f.faces.length + ' faces')),
       el('div', { class: 'muted' }, f.vibe)));
   });

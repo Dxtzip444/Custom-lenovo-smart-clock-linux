@@ -129,6 +129,8 @@ static void tap(int x, int y, enum view expected)
 {
 	press(x, y, 120);
 	release();
+	if (view != expected)
+		fprintf(stderr, "tapped %d,%d: view %d, not %d\n", x, y, view, expected);
 	assert(view == expected);
 }
 static void fixture(const char *name, const char *text)
@@ -289,9 +291,19 @@ static bool shows_seconds(int f) /* even when motion is off */
 {
 	return f == FACE_HORIZON || f == FACE_TANK || f == FACE_SHADOW || f == FACE_TOWN;
 }
+/* Tests count past the last face to the second versions. */
+#define ALL_FACES (2 * N_FACES)
+static bool pick(int f)
+{
+	if (f >= N_FACES && !two_versions(f - N_FACES))
+		return false;
+	cur_face = f % N_FACES;
+	face_v2[cur_face] = f >= N_FACES;
+	return true;
+}
 static void picture(uint32_t *out, int f, bool twelve, double at)
 {
-	cur_face = f;
+	pick(f);
 	time_12h = twelve;
 	wall = at;
 	tm_now = *localtime(&(time_t){time(NULL)});
@@ -317,7 +329,17 @@ static void test_time_format(void)
 	double at = mktime(&t);
 	motion = false;
 	sky("cloudy", "72°F  Weather\n79|61|72", "14|230|60|40\n", "1781604000|cloudy|71|55|10\n");
-	for (int f = 0; f < N_FACES; f++) {
+	for (int f = 0; f < ALL_FACES; f++) {
+		if (!pick(f))
+			continue;
+		if (f >= N_FACES) { /* the versions share buffers and leave no trace in each other */
+			picture(zero, f - N_FACES, true, at);
+			picture(none, f, true, at);
+			picture(again, f - N_FACES, true, at);
+			assert(unlike(zero, none) > 8000 && !unlike(zero, again));
+			picture(again, f, true, at);
+			assert(!unlike(none, again));
+		}
 		picture(zero, f, false, at - 60);
 		picture(zero, f, false, at);
 		picture(none, f, true, at);
@@ -411,7 +433,7 @@ static void test_no_memory(void)
 }
 static void show_face(int f, double second)
 {
-	cur_face = f;
+	pick(f);
 	wall = ceil(wall / 60) * 60 + second;
 	tm_now = *localtime(&(time_t){time(NULL)});
 	memset(fb, 0, PW * fix.line_length);
@@ -434,7 +456,9 @@ static void draw_faces(int part)
 			n += snprintf(text + n, sizeof text - n, "%ld|%s|%d|%d|%d\n",
 				      (long)(wall / 3600 + h) * 3600, skies[i], 20 + h, h * 4, i ? h : 250);
 		sky(skies[i], "72°F  Weather\n79|61|72", i ? "45|230|60|40\n" : "250|230|60|40\n", text);
-		for (int f = 0; f < N_FACES; f++) {
+		for (int f = 0; f < ALL_FACES; f++) {
+			if (!pick(f))
+				continue;
 			show_face(f, 59.5);
 			advance(1400);
 			size_t lit = 0;
@@ -468,7 +492,9 @@ static void draw_faces(int part)
 	for (int i = 0; i < 3; i++) {
 		if (part >= 0 && part != i)
 			continue;
-		for (int f = 0; f < N_FACES; f++) {
+		for (int f = 0; f < ALL_FACES; f++) {
+			if (!pick(f))
+				continue;
 			sky("cloudy", odd[i][0], odd[i][1], odd[i][2]);
 			motion = true;
 			show_face(f, 30);
@@ -528,19 +554,19 @@ static void listen_to_faces(void)
 {
 	int heard = 0;
 	playing = true;
-	for (int f = 0; f < N_FACES; f++) {
-		if (!face_ops[f].hears)
+	for (int f = 0; f < ALL_FACES; f++) {
+		if (!pick(f) || !face_ops[cur_face].hears)
 			continue;
 		heard++;
-		cur_face = f;
 		dirty = true;
 		advance(900);
 		assert(snd.on && !snd.alarm && snd.live > .9f && snd.beats);
 	}
-	assert(heard == 48);
-	for (int f = 0; f < N_FACES; f++) { /* the face can change while the alarm rings */
-		bool hears = face_ops[f].hears;
-		cur_face = f;
+	assert(heard == 64);
+	for (int f = 0; f < ALL_FACES; f++) { /* the face can change while the alarm rings */
+		if (!pick(f))
+			continue;
+		bool hears = face_ops[cur_face].hears;
 		if (!f)
 			fixture(ALARM_FILE, "state=ringing\noccurrence=a\nlabel=Morning\nmath_total=0\nsnoozes_left=-1\n");
 		wall = ceil(wall / 60) * 60 + 59.5;
@@ -636,6 +662,42 @@ static void test_folders(void)
 	info_item = 0;
 	tap(95, 42, STYLE);
 	tap(82, 42, HOME);
+}
+/* A face with two versions asks which. Every other one is chosen at once. */
+static void test_versions(void)
+{
+	fixture(UI_SETTINGS_FILE, "face=carrier\nv2_faces=ferro,nixie,nonsense,,echo\nweather_bg=0\n");
+	struct timespec at[2] = {{1781604600}, {1781604600}};
+	assert(!utimensat(AT_FDCWD, UI_SETTINGS_FILE, at, 0));
+	read_settings();
+	assert(cur_face == FACE_CARRIER && !is_v2(FACE_CARRIER) && is_v2(FACE_FERRO) && is_v2(FACE_ECHO) && !is_v2(FACE_NIXIE));
+	settings(GALLERY);
+	open_folder = 5; /* Glitch: Mosh and Carrier have two versions, Signal, the last one, has not */
+	settings(GALLERY);
+	advance(120);
+	tap(110, 136, VERSIONS);
+	assert(version_of == folders[5].face[0] && two_versions(version_of) && !two_versions(FACE_SIGNAL));
+	tap(90, 42, GALLERY);
+	assert(open_folder == 5); /* back to where it was chosen */
+	tap(303, 136, VERSIONS);
+	assert(version_of == folders[5].face[1]);
+	saves = 0;
+	press(590, 250, 120);
+	release();
+	assert(home_visible());
+	char want[96];
+	snprintf(want, sizeof want, "{\"face\":\"%s\",\"version\":2}", face_defs[folders[5].face[1]].id);
+	expect_saved(want);
+	open_folder = -1;
+	versions(FACE_FERRO);
+	advance(120);
+	fixture(UI_SETTINGS_FILE, "face=standby_bold\nv2_faces=\nweather_bg=0\n"); /* changed on the phone meanwhile */
+	at[0].tv_sec = at[1].tv_sec = 1781604700;
+	assert(!utimensat(AT_FDCWD, UI_SETTINGS_FILE, at, 0));
+	read_settings();
+	advance(120);
+	assert(view == VERSIONS && version_of == FACE_FERRO && !is_v2(FACE_FERRO));
+	home();
 }
 /* Without arguments everything. With 0 to 3 a quarter of the face checks, to run them side by side. */
 int main(int argc, char **argv)
@@ -752,6 +814,7 @@ int main(int argc, char **argv)
 		assert(play_requests == i + 1 && !strcmp(lv_label_get_text(toast_lbl), msg));
 	}
 	home();
+	test_versions();
 	swipe_up();
 	fixture(
 	    ALARM_FILE,

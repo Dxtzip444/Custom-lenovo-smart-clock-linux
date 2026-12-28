@@ -224,6 +224,7 @@ class TestClock(unittest.TestCase):
             self.request("settings", {"info": value})
             self.assertEqual(d.config["info"], value if kept else before)
             self.assertIn(f"info={d.config['info']}\n", Path(d.UI_SETTINGS_FILE).read_text())
+        self.assertTrue(d.TWO_VERSIONS < d.VALID_FACES)
         self.assertIn("|easy|35|30", Path(d.UI_ALARMS_FILE).read_text())
         d.load_config()
         self.assertTrue(d.config["alarms"][0]["enabled"])
@@ -232,6 +233,33 @@ class TestClock(unittest.TestCase):
         for _ in range(3):
             self.request("alarms", {"id": 0})
         self.request("alarms", {"id": 0}, expected=400)
+
+    def test_versions(self):
+        def shown():
+            return next(line for line in Path(d.UI_SETTINGS_FILE).read_text().splitlines() if line.startswith("v2_faces="))
+        self.request("settings", {"face": "ferro"})
+        self.assertEqual(shown(), "v2_faces=")  # nothing changes with an update
+        for face in ("sand", "ferro", "ferro"):
+            self.request("settings", {"face": face, "version": 2})
+        self.assertEqual((d.config["face"], shown()), ("ferro", "v2_faces=ferro,sand"))
+        self.request("settings", {"face": "sand"})  # each one remembers
+        self.request("settings", {"accent": "#ffffff"})
+        self.request("settings", {"face": "ferro", "version": 1})
+        d.load_config()
+        self.assertEqual((d.config["face"], d.config["v2_faces"], shown()), ("ferro", ["sand"], "v2_faces=sand"))
+        for wrong in ({"face": "nixie", "version": 2}, {"version": 2}, {"face": "sand", "version": 3}, {"face": "sand", "version": "2"}):
+            self.request("settings", wrong, expected=400)
+        self.assertEqual((d.config["face"], d.config["v2_faces"]), ("ferro", ["sand"]))
+        for broken in ("ferro", None, ["x\nface=koi", 7, [], "sand"]):  # an edited or damaged file
+            d.config["v2_faces"] = broken
+            d.save_config_locked()
+            self.assertEqual(shown(), "v2_faces=sand" if isinstance(broken, list) else "v2_faces=")
+        page = (ROOT / "overlay/usr/local/share/smartclock/web_ui.html").read_text()
+        self.assertEqual(set(page.split("TWO_VERSIONS = '")[1].split("'")[0].split()), d.TWO_VERSIONS)
+        thumbs = ROOT / "overlay/usr/local/share/clock/thumbs"
+        for face in d.TWO_VERSIONS:
+            for kind in ("", "_v2", "_large", "_v2_large"):
+                self.assertTrue((thumbs / f"{face}{kind}.png").is_file())
 
     def test_spotify(self):
         self.assertFalse(self.request("spotify/like", {"track_uri": "spotify:track:x"})["ok"])
