@@ -447,6 +447,15 @@ static void riso_layout(void)
 #define PS_ROWS 58
 static float ps_heat[PS_ROWS][PS_COLS], ps_lean[PS_ROWS][PS_COLS];
 static uint8_t ps_dot[17][15][16]; /* diamonds, growing */
+static void ps_enter(int version) /* both versions draw with these: start without the other one's dots */
+{
+	static int owner;
+	if (fx.still || fx.clock < .1 || owner != version) {
+		memset(ps_heat, 0, sizeof ps_heat);
+		memset(ps_lean, 0, sizeof ps_lean);
+	}
+	owner = version;
+}
 static void phase_paint(uint32_t *out, const struct sky_job *j)
 {
 	me_dark(out, 0x0b0c12, 0x07080c);
@@ -526,6 +535,7 @@ static void phase_step(void)
 				}
 			}
 	}
+	ps_enter(1);
 	float cool = expf(-fx.dt * 8), quarter = fx.still ? tm_now.tm_min : fx.sec / 15, morph = smooth(.93f, 1, quarter - floorf(quarter));
 	int way = (int)quarter & 3, next = (way + 1) & 3;
 	for (int r = 0; r < PS_ROWS; r++)

@@ -30,6 +30,7 @@ static void phase2_step(void)
 		if (fx.still || fx.clock < .1)
 			memcpy(now_, in, sizeof in);
 	}
+	ps_enter(2);
 	int rows = st(PS_ROWS - 4, 29);
 	float live = snd.live, cool = expf(-fx.dt * 9), cy = st(200, 104), size = st(196, 100);
 	if (seen != ear.kicks && live > .3f)

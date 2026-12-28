@@ -176,13 +176,14 @@ static void smear2_step(void)
 	me_palette(lut, s, 6);
 	float live = snd.live, kick = ear.kick * live, snare = ear.snare * live;
 	unsigned epoch = hits();
-	bool fresh = fx.still || !len[0][0]; /* as long as they should be at once: there is no next frame, or was none before */
-	float up = fresh ? 1 : fminf(fx.dt * 26, 1), down = fresh ? 1 : fminf(fx.dt * 4.5f, 1);
+	/* as long as they should be at once, when there is no next frame or was none before */
+	bool fresh = fx.still || !drip[0][0];
+	float up = fminf(fx.dt * 26, 1), down = fminf(fx.dt * 4.5f, 1);
 	for (int c = 0; c < W; c++) {
 		float luck = h2(c / 2, epoch), fine = h2(c, 7), v = ear_wide(c * 4 + 2),
 		      want[2] = {2 + (6 + 95 * v * v + 80 * kick * kick) * luck * luck * (.3f + fine), 2 + (3 + 45 * v * v + 95 * snare * snare) * (1 - luck) * (1 - luck) * (.3f + fine)};
 		for (int k = 0; k < 2; k++)
-			drip[k][c] += (want[k] - drip[k][c]) * (want[k] > drip[k][c] ? up : down);
+			drip[k][c] += (want[k] - drip[k][c]) * (fresh ? 1 : want[k] > drip[k][c] ? up : down);
 	}
 	memset(heat, 0, sizeof heat);
 	int carry[W] = {0};
@@ -205,7 +206,7 @@ static void smear2_step(void)
 			dx = lroundf(clampf((h2(slice, epoch + 6) - .5f) * (46 * kick * kick * kick + 26 * snare * snare * snare), -GL_PAD / 4, GL_PAD / 4)) * 4;
 		for (int k = 0; k < 2; k++) {
 			float luck = h2(group * 2 + k, epoch + 9), fine = h2(r * 2 + k, 11), v = ear_side(.03f + .94f * q, k), want = 3 + 210 * powf(v, 1.7f) * (.04f + luck * luck * luck) * (.15f + .85f * fine);
-			len[k][r] += (want - len[k][r]) * (want > len[k][r] ? up : down);
+			len[k][r] += (want - len[k][r]) * (fx.still || !len[k][r] ? 1 : want > len[k][r] ? up : down); /* the lower rows are not there while an alarm rings */
 		}
 		uint8_t *H = heat[r];
 		for (int side = 0; side < 2; side++) { /* to the right by the right channel, to the left by the left */
