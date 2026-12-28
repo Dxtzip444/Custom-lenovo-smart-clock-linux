@@ -247,6 +247,7 @@ static const struct {
 #define N_ACCENTS ((int)(sizeof(accent_defs) / sizeof(accent_defs[0])))
 
 static enum face_id cur_face = FACE_STANDBY_BOLD;
+static bool face_v2[N_FACES]; /* which version is wanted, for the faces that have two */
 static uint32_t cur_accent = 0xff453a;
 
 static bool time_12h = true;
@@ -393,6 +394,7 @@ static char alarm_ring_label[64] = "";
 #endif
 #include "wx_engine.h"
 #include "sound.h"
+#include "ears.h"
 #include "fx.h"
 #include "wx_scenes.h"
 #include "faces_wild.h"

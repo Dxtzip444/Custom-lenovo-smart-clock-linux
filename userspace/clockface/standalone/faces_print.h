@@ -170,7 +170,7 @@ static void dither_step(void)
 	float t = fx.t, up = sinf(clampf(fx.day, 0, 1) * (float)M_PI), cx = FW * (.12f + .76f * fx.day), cy = sea - 10 - 104 * up, r = (wm.sky == SK_NIGHT ? 44 : 62) + 12 * wm.bass,
 	      cover = wm.sky == SK_NIGHT || wm.sky == SK_DAY ? wm.cloud * .5f : wm.cloud, go = t * (5 + 46 * wm.wind) * (wm.wx < -.1f ? -1 : 1),
 	      glow = wm.sky == SK_DAY ? 1 : wm.sky == SK_NIGHT ? .55f : .30f;
-	for (int y = 0; y < rows; y++) {
+	CREW(8) for (int y = 0; y < rows; y++) {
 		bool low = y > sea;
 		float depth = low ? (y - sea) / 38.f : 0, haze = (.03f + .17f * smooth(20, sea, y)) * (fx.dark_sky ? .5f : 1) + .3f * wm.haze;
 		int shift = low ? lroundf(sinf(y * 1.7f + t * 2.2f) * (1 + depth * 4) * (1 + 2.5f * wm.mid)) : 0;
@@ -214,7 +214,7 @@ static void dither_step(void)
 				wm_c[Y][X] = light;
 		}
 	}
-	for (int y = 0; y < rows * 2; y++) /* whole pixels, not smoothed */
+	CREW(16) for (int y = 0; y < rows * 2; y++) /* whole pixels, not smoothed */
 		for (int x = 0; x < PW; x += 4) {
 			uint32_t a = wm_c[y / 2][x / 2], b = wm_c[y / 2][x / 2 + 1];
 			wm_store(x, y, (v4u){a, a, b, b});
@@ -371,7 +371,7 @@ static void intaglio_step(void)
 		}
 	fx_mark(0, 0, PW - 1, low - 1);
 	uint32_t ink = wm.bolt > .2f ? c[2] : c[3];
-	for (int y = 0; y < low; y++) { /* the time: cut in lines that open up towards the light, solid below */
+	CREW(16) for (int y = 0; y < low; y++) { /* the time: cut in lines that open up towards the light, solid below */
 		const uint8_t *m = wm_in[y];
 		int row = y & 3;
 		float open = clampf(.62f - (y - st(104, 34)) / st(300, 200) + .55f * wm.bass, 0, 1);
@@ -429,7 +429,7 @@ static void relief_step(void)
 		lift[x] = .30f * mixf(snd.band[k], snd.band[k + 1], u * u * (3 - 2 * u)) * wm.live;
 	}
 	float(*h)[FW + 8] = wm_v[0];
-	for (int y = 0; y < rows; y++) {
+	CREW(8) for (int y = 0; y < rows; y++) {
 		v4f Y = {y, y, y, y};
 		float up = y / (float)rows;
 		for (int x = 0; x < FW; x += 4) {
@@ -448,7 +448,7 @@ static void relief_step(void)
 	wm_blit(rows, out, NULL);
 	/* what lies higher to the upper left keeps the light away, and so does the time, which is the topmost sheet */
 	static uint8_t dark[FH + 2][FW + 8];
-	for (int y = 0; y < rows; y++)
+	CREW(16) for (int y = 0; y < rows; y++)
 		for (int x = 0; x < FW; x++) {
 			int here = h[y][x] * RL_LAYERS, k = 0;
 			for (int i = 1; i <= 3; i++) {
@@ -458,7 +458,7 @@ static void relief_step(void)
 			}
 			dark[y][x] = LV_MIN(k, 170);
 		}
-	for (int y = 0; y < rows * 2; y++) {
+	CREW(16) for (int y = 0; y < rows * 2; y++) {
 		const uint8_t *p = dark[y / 2], *q = dark[LV_MIN((y + 1) / 2, rows - 1)];
 		for (int x = 0; x < PW; x += 4) {
 			int i = x / 2, j = LV_MIN(i + 2, FW - 1), a = p[i] + q[i], b = p[i + 1] + q[i + 1], c = p[j] + q[j];
@@ -496,7 +496,7 @@ static void moire_step(void)
 	uint32_t ground = 0x07070b, flash_ = 60 * fminf(wm.bolt, 1);
 	float slope = wm.sky == SK_WIND ? 1.45f : .30f, ca = cosf(slope), sa = sinf(slope);
 	const v4u c1 = fx_v4(one), c2 = fx_v4(two), base = fx_v4(ground + flash_ * 0x010101);
-	for (int y = 0; y < rows; y++) {
+	CREW(8) for (int y = 0; y < rows; y++) {
 		v4f dya = {y - ay, y - ay, y - ay, y - ay}, dyb = {y - by, y - by, y - by, y - by};
 		const uint8_t *m = wm_in[y];
 		for (int x = 0; x < PW; x += 4) {

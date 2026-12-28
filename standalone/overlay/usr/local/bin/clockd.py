@@ -98,6 +98,11 @@ VALID_FACES = {
 }
 # Where date, weather, high and low, and the song or alarm stand on the face
 INFO_PLACES = ("tl", "tc", "tr", "bl", "bc", "br", "off")
+# These have a second version. Which faces show it is a setting of its own, so each one remembers.
+TWO_VERSIONS = {
+    "carrier", "echo", "aurora", "riso", "phase", "mosh", "smear", "loop", "tracer",
+    "scope", "ferro", "groove", "sand", "knit", "vanes", "murmur",
+}
 VALID_MATH = {"off", "easy", "medium", "hard"}
 VALID_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus"}
 
@@ -112,6 +117,7 @@ DEFAULT_CONFIG = {
     "weather_bg": True,
     "clock_anim": True,
     "numerals": "arabic",
+    "v2_faces": [],
     "night_mode_auto": True,
     "night_mode_manual": False,
     "location": {"lat": None, "lon": None, "city": ""},
@@ -263,6 +269,11 @@ def valid_info(value):
     return len(places) == 4 and all(p in INFO_PLACES for p in places) and len(set(shown)) == len(shown)
 
 
+def v2_faces(cfg=None):
+    chosen = (config if cfg is None else cfg).get("v2_faces")
+    return sorted(TWO_VERSIONS.intersection(f for f in chosen if isinstance(f, str))) if isinstance(chosen, list) else []
+
+
 def write_ui_runtime_files_locked(sp_connected=None, sp_user=None):
     if sp_connected is None and os.path.exists(SPOTIFY_STATE_FILE):
         try:
@@ -282,6 +293,7 @@ def write_ui_runtime_files_locked(sp_connected=None, sp_user=None):
         f"weather_bg={1 if config.get('weather_bg', True) else 0}",
         f"clock_anim={1 if config.get('clock_anim', True) else 0}",
         f"numerals={config.get('numerals', 'arabic')}",
+        f"v2_faces={','.join(v2_faces())}",
         f"night_mode_auto={1 if config.get('night_mode_auto', True) else 0}",
         f"night_mode_manual={1 if config.get('night_mode_manual', False) else 0}",
         f"city={sanitize_pipe(config.get('location', {}).get('city', ''))}",
@@ -344,6 +356,7 @@ def publish_config_locked():
         "weather_bg": bool(config.get("weather_bg", True)),
         "clock_anim": bool(config.get("clock_anim", True)),
         "numerals": config.get("numerals", "arabic"),
+        "v2_faces": v2_faces(),
         "night_mode_auto": bool(config.get("night_mode_auto", True)),
         "night_mode_manual": bool(config.get("night_mode_manual", False)),
         "city": config.get("location", {}).get("city", ""),
@@ -1650,7 +1663,7 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
 
         if not self.paired():
             return
-        if path.startswith("/thumb/") and path[7:] in VALID_FACES:
+        if path.startswith("/thumb/") and (path[7:] in VALID_FACES or path[7:].removesuffix("_v2") in TWO_VERSIONS):
             try:
                 thumb = Path("/usr/local/share/clock/thumbs/" + path[7:] + ".png").read_bytes()
             except OSError:
@@ -1907,6 +1920,11 @@ class ClockHandler(http.server.BaseHTTPRequestHandler):
                 candidate = copy.deepcopy(config)
                 if "face" in body and body["face"] in VALID_FACES:
                     candidate["face"] = body["face"]
+                if "version" in body:
+                    if body.get("face") not in TWO_VERSIONS or body["version"] not in (1, 2):
+                        raise ValueError("This face has no such version")
+                    others = [f for f in v2_faces(candidate) if f != body["face"]]
+                    candidate["v2_faces"] = sorted(others + [body["face"]] * (body["version"] - 1))
                 if "accent" in body and isinstance(body["accent"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", body["accent"]):
                     candidate["accent"] = body["accent"].lower()
                 if "info" in body and valid_info(body["info"]):

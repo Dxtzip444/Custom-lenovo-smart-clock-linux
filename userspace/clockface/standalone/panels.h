@@ -105,9 +105,10 @@ enum view {
 	HOME,
 	QUICK,
 	BRIGHTNESS,
-	GALLERY,
+	GALLERY, /* the three tabs, in this order */
 	STYLE,
 	SYSTEM,
+	VERSIONS,
 	WIFI,
 	WIFI_INPUT,
 	WIFI_JOIN,
@@ -130,7 +131,8 @@ static enum view view = HOME;
 static struct alarm_rec draft;
 static lv_obj_t *hours, *minutes, *ampm, *volume;
 static bool editor_12h, saving;
-static void edit_alarm(void), sounds(void), settings(int tab), begin_edit(int idx), info_page(lv_event_t *e);
+static void edit_alarm(void), sounds(void), settings(int tab), versions(int id), begin_edit(int idx), info_page(lv_event_t *e);
+static bool is_v2(int f), two_versions(int f);
 static bool home_visible(void)
 {
 	return view == HOME && lv_obj_is_hidden(ring_panel) && lv_obj_is_hidden(np_panel) &&
@@ -194,21 +196,56 @@ static void change_setting(lv_event_t *e)
 		snprintf(body, sizeof body, "{\"%s\":%s}", keys[k], val[k]);
 	http_post_async("/api/settings", body);
 }
-static void choose_face(lv_event_t *e)
-{
-	char b[96];
-	snprintf(b, sizeof b, "{\"face\":\"%s\"}", face_defs[user_id(e)].id);
-	http_post_async("/api/settings", b);
-	home();
-}
-static void thumbnail(lv_obj_t *p, int id, int x, int y)
+static void thumbnail(lv_obj_t *p, int id, const char *kind, int x, int y)
 {
 	char path[256];
-	snprintf(path, sizeof path, "A:" ART_DIR "thumbs/%s.png", face_defs[id].id);
+	snprintf(path, sizeof path, "A:" ART_DIR "thumbs/%s%s.png", face_defs[id].id, kind);
 	lv_obj_t *i = lv_image_create(p);
 	lv_image_set_src(i, path);
 	lv_obj_set_pos(i, x, y);
 	lv_obj_set_clickable(i, false);
+}
+/* A face with two versions: both side by side, large. */
+static int version_of;
+static void choose_version(lv_event_t *e)
+{
+	char b[96];
+	snprintf(b, sizeof b, "{\"face\":\"%s\",\"version\":%d}", face_defs[version_of].id, user_id(e));
+	http_post_async("/api/settings", b);
+	home();
+}
+static void open_faces(lv_event_t *e);
+static void versions(int id)
+{
+	screen(VERSIONS);
+	version_of = id;
+	button(page, 20, 10, 152, 64, LV_SYMBOL_LEFT " Faces", CARD, AMB, open_faces, open_folder);
+	text_at(page, semi(32), W_, face_defs[id].name, LV_ALIGN_TOP_MID, 0, 22);
+	const char *names[] = {"Original", "Wild"};
+	for (int v = 1; v <= 2; v++) {
+		bool on = is_v2(id) == (v == 2), up = on && cur_face == id;
+		lv_obj_t *o = box(page, v == 1 ? 24 : 408, 100, 368, 300, CARD, 22);
+		bind_click(o, choose_version, v);
+		thumbnail(o, id, v == 1 ? "_large" : "_v2_large", 0, 0);
+		title(o, 20, 236, 80, v == 1 ? "V1" : "V2", 40, on ? AMB : W_);
+		title(o, 92, 245, 170, names[v - 1], 28, on ? AMB : G_);
+		if (on)
+			text_at(o, semi(26), AMB, up ? "Showing" : LV_SYMBOL_OK, LV_ALIGN_TOP_RIGHT, -20, 247);
+		if (up)
+			outline(o, AMB);
+	}
+	text_at(page, semi(23), G_, "Tap a version to show it. The clock remembers it for this face.", LV_ALIGN_TOP_MID, 0, 428);
+}
+static void choose_face(lv_event_t *e)
+{
+	char b[96];
+	if (two_versions(user_id(e))) {
+		versions(user_id(e));
+		return;
+	}
+	snprintf(b, sizeof b, "{\"face\":\"%s\"}", face_defs[user_id(e)].id);
+	http_post_async("/api/settings", b);
+	home();
 }
 static void open_faces(lv_event_t *e) /* a folder, or -1 for all of them */
 {
@@ -226,7 +263,11 @@ static void folder_page(void)
 		int id = folders[open_folder].face[i], x = 30 + (i % 4) * 193, y = 8 + (i / 4) * 129;
 		lv_obj_t *o = box(list, x, y, 160, 96, CARD, 14);
 		bind_click(o, choose_face, id);
-		thumbnail(o, id, 0, 0);
+		thumbnail(o, id, is_v2(id) ? "_v2" : "", 0, 0);
+		if (two_versions(id)) {
+			lv_obj_t *tag = box(o, 114, 64, 40, 26, is_v2(id) ? AMB : 0x3a3a3c, 13);
+			text_at(tag, semi(18), is_v2(id) ? 0 : W_, is_v2(id) ? "V2" : "V1", LV_ALIGN_CENTER, 0, 0);
+		}
 		if (cur_face == id) {
 			outline(o, AMB);
 			offset = LV_MAX(0, y - 137);
@@ -259,7 +300,7 @@ static void folder_list(void)
 			lv_obj_t *window = box(card, 10 + k * 118, 10, 114, 92, 0, 10);
 			lv_obj_set_clickable(window, false);
 			lv_obj_set_style_clip_corner(window, true, 0);
-			thumbnail(window, id, -23, -2);
+			thumbnail(window, id, is_v2(id) ? "_v2" : "", -23, -2);
 		}
 		if (now) {
 			outline(card, AMB);

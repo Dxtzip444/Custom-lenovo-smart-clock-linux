@@ -245,7 +245,7 @@ static void wm_move(float weight, float slice)
 			thin[x] = .35f + .55f * h2(x, 46);
 		}
 	bool plain = snow <= 0 && wm.wet <= 0 && wm.haze <= 0;
-	for (int y = y0; y < y1; y++) {
+	CREW(16) for (int y = y0; y < y1; y++) {
 		uint8_t *to = wm_in[y];
 		float up = clampf((foot - y) / high, 0, 1.2f), dx = -wm.wx * wm.wind * (30 * up * up - 4 + 5 * up * sinf(y * .045f + t * 7)) + heat * 2.6f * sinf(y * .13f - t * 5) * sinf(y * .031f + t);
 		if (rip > .5f) { /* strips of uneven height */
@@ -272,6 +272,10 @@ static void wm_move(float weight, float slice)
 				if (x + s >= 0 && x + s <= PW - 4)
 					for (int k = 0; k < 4; k++)
 						to[x + s + k] = v[k];
+				else
+					for (int k = 0; k < 4; k++)
+						if ((unsigned)(x + s + k) < PW)
+							to[x + s + k] = v[k];
 			}
 			continue;
 		}
@@ -291,7 +295,7 @@ static void wm_move(float weight, float slice)
 /* The time in one colour, rows y0 .. y1 */
 static void wm_digits(int y0, int y1, uint32_t c, float a)
 {
-	for (int y = LV_MAX(y0, 0); y < LV_MIN(y1, PH); y++)
+	CREW(32) for (int y = LV_MAX(y0, 0); y < LV_MIN(y1, PH); y++)
 		fx_row(0, y, PW, c, wm_in[y], 257 * a, false);
 	fx_mark(0, y0, PW - 1, y1 - 1);
 }
@@ -305,15 +309,15 @@ enum wm_inside { WM_GLOW, WM_BARS, WM_RINGS };
 static void wm_numerals(enum wm_inside how, int y0, int y1, uint32_t c, uint32_t lit)
 {
 	float line[PW], high = wm_end_ - wm_top_ + 1, t = fx.still ? 2 : fx.t, flash = fminf(wm.bolt, 1);
-	uint8_t m[PW];
 	for (int x = 0; x < PW; x++) {
 		float u = clampf((x - wm_left_) / fmaxf(wm_right_ - wm_left_, 1), 0, 1);
 		line[x] = high * clampf(.12f + .95f * mixf(wm_loud[x], me_level(u), .45f * wm.live), 0, 1.1f) - (u - .5f) * wm.wx * wm.wind * 50;
 	}
 	c = fx_mix(c, 0xffffff, .6f * flash), lit = fx_mix(lit, 0xffffff, .6f * flash);
 	wm_digits(y0, y1, c, 1);
-	for (int y = LV_MAX(y0, wm_top_ - 4); y < LV_MIN(y1, LV_MIN(wm_end_ + 4, FE_H)); y++) {
+	CREW(16) for (int y = LV_MAX(y0, wm_top_ - 4); y < LV_MIN(y1, LV_MIN(wm_end_ + 4, FE_H)); y++) {
 		float up = wm_end_ - y;
+		uint8_t m[PW];
 		if (how == WM_BARS && (wm_end_ - y) % 7 > 3)
 			continue;
 		for (int x = 0; x < PW; x++) {
@@ -424,7 +428,7 @@ static inline void wm_store(int x, int y, v4u c) /* four pixels, opaque, behind 
 /* The field in the colours of out, and of in where the time is. shade: optional, 0..255 per cell, multiplied in */
 static void wm_blit(int rows, const uint32_t *out, const uint32_t *in)
 {
-	for (int y = 0; y < rows * 2; y++) {
+	CREW(16) for (int y = 0; y < rows * 2; y++) {
 		const int16_t *p = wm_f[y / 2], *q = wm_f[LV_MIN((y + 1) / 2, rows - 1)];
 		const uint8_t *m = wm_in[y];
 		int a = p[0] + q[0];
@@ -454,7 +458,7 @@ static inline uint32_t wm_avg(uint32_t a, uint32_t b)
 }
 static void wm_blit_rgb(int rows) /* the same for a field of colours. The time is up to the caller */
 {
-	for (int y = 0; y < rows * 2; y++) {
+	CREW(16) for (int y = 0; y < rows * 2; y++) {
 		const uint32_t *p = wm_c[y / 2], *q = wm_c[LV_MIN((y + 1) / 2, rows - 1)];
 		uint32_t a = y & 1 ? wm_avg(p[0], q[0]) : p[0];
 		for (int x = 0; x < PW; x += 4) {
@@ -469,7 +473,7 @@ static void wm_blit_rgb(int rows) /* the same for a field of colours. The time i
 /* A whole-screen picture of palette indexes: outside and inside the time */
 static void wm_index(const uint8_t (*at)[PW], int rows, const uint32_t out[256], const uint32_t in[256])
 {
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		const uint8_t *m = wm_in[y], *p = at[y];
 		for (int x = 0; x < PW; x += 4) {
 			uint32_t t;
@@ -604,7 +608,7 @@ static bool wm_info(const char *f, int size, uint32_t c, int y, bool plate)
 		}
 		if (plate && above && lv_obj_get_child_count(p) > before) {
 			lv_obj_t *l = lv_obj_get_child(p, -1);
-			lv_obj_set_style_bg_color(l, lv_color_hex(light > 1280 ? 0x0b0c11 : 0xf6f5ef), 0);
+			lv_obj_set_style_bg_color(l, lv_color_hex(light > 1280 || cur_face == FACE_STANDBY_NIGHT ? 0x0b0c11 : 0xf6f5ef), 0);
 			lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
 			lv_obj_set_style_radius(l, 12, 0);
 			lv_obj_set_style_pad_hor(l, 12, 0);

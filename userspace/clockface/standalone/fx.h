@@ -15,6 +15,7 @@
  */
 #pragma once
 #include "paint.h"
+#include "crew.h"
 #include <assert.h>
 #include <pthread.h>
 #include <sys/time.h>
@@ -309,7 +310,7 @@ static void fx_glow(float cx, float cy, float r, uint32_t c, float a)
 	const v4u color = fx_v4(c);
 	if (k < 1)
 		return;
-	for (int y = y1; y <= y2; y++) {
+	CREW(16) for (int y = y1; y <= y2; y++) {
 		float dy2 = (y - cy) * (y - cy), half = sqrtf(fmaxf(r * r - dy2, 0)), top = 1 - dy2 * inv;
 		int x = LV_MAX((int)(cx - half), 0) & ~3, x2 = LV_MIN((int)(cx + half), PW - 1);
 		if (k * top * top < 1)
@@ -326,18 +327,26 @@ static void fx_glow(float cx, float cy, float r, uint32_t c, float a)
 	fx_mark(cx - r, cy - r, cx + r, cy + r);
 }
 /* round-capped line of width w. Cost follows its length, not its bounding box. */
-static void fx_line(float x0, float y0, float x1, float y1, float w, uint32_t c, float a)
+static void fx_line_in(int top, int low, float x0, float y0, float x1, float y1, float w, uint32_t c, float a) /* only the rows top .. low */
 {
 	float dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy, r = w / 2 + .5f;
 	bool flat = fabsf(dx) >= fabsf(dy);
 	float m = flat ? (dx ? dy / dx : 0) : dx / dy, half = r * sqrtf(1 + m * m) + 1;
 	float s0 = flat ? x0 : y0, s1 = flat ? x1 : y1, o = flat ? y0 : x0;
-	int from = LV_MAX((int)floorf(fminf(s0, s1) - r), 0),
-	    to = LV_MIN((int)ceilf(fmaxf(s0, s1) + r), flat ? PW - 1 : PH - 1), k = a * 256;
+	int from = LV_MAX((int)floorf(fminf(s0, s1) - r), flat ? 0 : top),
+	    to = LV_MIN((int)ceilf(fmaxf(s0, s1) + r), flat ? PW - 1 : low), k = a * 256;
 	float upright = 1 / sqrtf(1 + m * m), body0 = fminf(s0, s1) + 2 * r + 1, body1 = fmaxf(s0, s1) - 2 * r - 1;
 	for (int s = from; s <= to; s++) {
 		float mid = o + (clampf(s, fminf(s0, s1), fmaxf(s0, s1)) - s0) * m;
-		int p1 = floorf(mid - half), p2 = ceilf(mid + half), end = p2;
+		int p1 = floorf(mid - half), p2 = ceilf(mid + half);
+		if (flat) {
+			p1 = LV_MAX(p1, top);
+			p2 = LV_MIN(p2, low);
+			if (p1 > p2)
+				continue;
+			fx_mark(s, p1, s, p2);
+		} else
+			fx_mark(p1, s, p2, s);
 		if (s > body0 && s < body1) { /* away from the round ends the distance is a plain difference */
 			for (int p = p1; p <= p2; p++) {
 				float cover = r - fabsf(p - mid) * upright;
@@ -353,11 +362,11 @@ static void fx_line(float x0, float y0, float x1, float y1, float w, uint32_t c,
 			if (d2 < r * r)
 				fx_px(px, py, c, k * clampf(r - sqrtf(d2), 0, 1));
 		}
-		if (flat)
-			fx_mark(s, p1, s, end);
-		else
-			fx_mark(p1, s, end, s);
 	}
+}
+static void fx_line(float x0, float y0, float x1, float y1, float w, uint32_t c, float a)
+{
+	fx_line_in(0, PH - 1, x0, y0, x1, y1, w, c, a);
 }
 /* filled polygon, any simple shape, up to 64 points as x,y pairs */
 static void fx_poly(const float *p, int n, uint32_t c, float a)
@@ -624,7 +633,7 @@ static void fx_solid(int x, int y, int n, const uint8_t *m) /* one row of a mask
 /* ---- Frame ------------------------------------------------------------------------------- */
 static void fx_restore(void)
 {
-	for (int y = 0; y < FX_TH; y++)
+	CREW(3) for (int y = 0; y < FX_TH; y++)
 		for (int x = 0; x < FX_TW; x++) {
 			int run = x;
 			while (run < FX_TW && fx_old[y][run])
@@ -639,7 +648,7 @@ static void fx_restore(void)
 }
 static void fx_push(wx_push_t push)
 {
-	for (int y = 0; y < FX_TH; y++)
+	CREW(3) for (int y = 0; y < FX_TH; y++)
 		for (int x = 0; x < FX_TW; x++) {
 			int run = x;
 			while (run < FX_TW && (fx_old[y][run] | fx_new[y][run] | fx_held[y][run]))

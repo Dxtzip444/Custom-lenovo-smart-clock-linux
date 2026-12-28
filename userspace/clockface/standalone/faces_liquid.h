@@ -71,7 +71,7 @@ static void dye_step(void)
 #undef PSI
 			}
 		int fade = h2(turn, t * 1000) < dt * 22; /* back to clear water within some ten seconds */
-		for (int y = 0; y < rows; y++) {
+		CREW(16) for (int y = 0; y < rows; y++) {
 			float v = (y & 15) / 16.f;
 			for (int bx = 0; bx < FW / 16; bx++) {
 				int j = y / 16;
@@ -101,8 +101,7 @@ static void dye_step(void)
 				dye_drop(to, FW * h2(t * 1000, k + 9), rows * h2(t * 1000, k + 19), wm.white ? 5 : 3, 0xdff2ff, .9f);
 	}
 	uint32_t(*now)[FW + 8] = dy_film[page];
-	for (int y = 0; y < rows; y++)
-		{
+	CREW(16) for (int y = 0; y < rows; y++) {
 		int deep = fx.ring ? 0 : 150 * smooth(188, 214, y); /* deeper where the writing is */
 		if (!deep)
 			memcpy(wm_c[y], now[y], FW * 4);
@@ -110,7 +109,7 @@ static void dye_step(void)
 			wm_c[y][x] = dy_mix(now[y][x], ink[0], deep);
 	}
 	if (wm.bolt > .02f)
-		for (int y = 0; y < rows; y++)
+		CREW(16) for (int y = 0; y < rows; y++)
 			for (int x = 0; x < FW; x++)
 				wm_c[y][x] = dy_mix(wm_c[y][x], 0xe9e4ff, 150 * fminf(wm.bolt, 1));
 	wm_blit_rgb(rows);
@@ -157,7 +156,7 @@ static void ripple_step(void)
 	for (int turn = wm.enter ? 90 : fx.dt > 0 ? 2 : 0; turn > 0; turn--) { /* waves run 2 cells a turn at most */
 		int16_t(*a)[FW + 8] = rp_h[page], (*b)[FW + 8] = rp_h[page ^= 1];
 		typedef int16_t v8 __attribute__((vector_size(16), aligned(2), may_alias));
-		for (int y = 1; y < rows - 1; y++)
+		CREW(40) for (int y = 1; y < rows - 1; y++)
 			for (int x = 1; x < FW - 1; x += 8) {
 				v8 sum = (*(v8 *)&a[y][x - 1] >> 1) + (*(v8 *)&a[y][x + 1] >> 1) + (*(v8 *)&a[y - 1][x] >> 1) + (*(v8 *)&a[y + 1][x] >> 1);
 				v8 v = sum - *(v8 *)&b[y][x];
@@ -192,7 +191,7 @@ static void ripple_step(void)
 		}
 	}
 	const int16_t(*h)[FW + 8] = rp_h[page];
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		int up = LV_MAX(y - 1, 0), low = LV_MIN(y + 1, rows - 1);
 		for (int x = 0; x < FW; x++) {
 			int dx = h[y][LV_MIN(x + 1, FW - 1)] - h[y][LV_MAX(x - 1, 0)], dy = h[low][x] - h[up][x];
@@ -262,7 +261,8 @@ static void marble_step(void)
 	}
 	const uint32_t *ink = inks[wm.sky];
 	float comb = 4 + 16 * wm.wind + 7 * wm.high, t = fx.t * .05f;
-	for (int y = 0; y < rows; y++) {
+	static uint32_t raw[FH][FW + 8];
+	CREW(4) for (int y = 0; y < rows; y++) {
 		v4f row = {y, y, y, y};
 		for (int x = 0; x < FW; x += 4) {
 			v4f X = {x, x + 1, x + 2, x + 3}, Y = row;
@@ -287,23 +287,17 @@ static void marble_step(void)
 			}
 			for (int i = 0; i < 4; i++) { /* a drop is four rings of ink; what no drop covers is striped by the comb */
 				int w = who[i], band = w >= 0 ? tint[w] * 2 + (int)(ring[i] * 4) : (int)((X[i] + Y[i] * .4f + 900) / 26);
-				wm_c[y][x + i] = ink[band % 5];
+				raw[y][x + i] = ink[band % 5];
 			}
 		}
 	}
-	for (int y = 0; y < rows; y++) { /* ink bleeds a little into wet paper, which also rounds the edges */
-		static uint32_t up[FW + 8];
-		if (!y)
-			memcpy(up, wm_c[0], sizeof up);
-		uint32_t left = wm_c[y][0], *c = wm_c[y], *low = wm_c[LV_MIN(y + 1, rows - 1)];
-		for (int x = 0; x < FW; x++) {
-			uint32_t me = c[x], v = wm_avg(wm_avg(wm_avg(left, c[LV_MIN(x + 1, FW - 1)]), wm_avg(up[x], low[x])), me);
-			up[x] = left = me;
-			c[x] = v;
-		}
+	CREW(16) for (int y = 0; y < rows; y++) { /* ink bleeds a little into wet paper, which also rounds the edges */
+		const uint32_t *c = raw[y], *up = raw[LV_MAX(y - 1, 0)], *low = raw[LV_MIN(y + 1, rows - 1)];
+		for (int x = 0; x < FW; x++)
+			wm_c[y][x] = wm_avg(wm_avg(wm_avg(c[LV_MAX(x - 1, 0)], c[LV_MIN(x + 1, FW - 1)]), wm_avg(up[x], low[x])), c[x]);
 	}
 	wm_blit_rgb(rows);
-	for (int y = 0; y < rows * 2; y++) /* paper, where wax kept the ink away */
+	CREW(16) for (int y = 0; y < rows * 2; y++) /* paper, where wax kept the ink away */
 		fx_row(0, y, PW, wm.sky == SK_SNOW ? 0xffffff : 0xfbf3e1, wm_in[y], 257, false);
 }
 static void marble_layout(void)
@@ -348,7 +342,7 @@ static void updraft_step(void)
 		memset(wm_v, 0, sizeof wm_v);
 	for (int turn = wm.enter ? 220 : fx.dt > 0 ? 2 : 0; turn > 0; turn--) {
 		float t = fx.t * 60 + turn, lean = wm.wx * wm.wind * 1.5f;
-		for (int y = 0; y < rows; y++) {
+		CREW(16) for (int y = 0; y < rows; y++) {
 			int below = y + 1;
 			for (int bx = 0; bx < FW; bx += 8) {
 				float n = wm_cloud(bx * .30f + t * .15f, y * .55f + t * .8f) - .5f, s = -(lean + n * 2.6f);
@@ -361,7 +355,7 @@ static void updraft_step(void)
 				}
 			}
 		}
-		for (int y = 0; y < rows; y++) /* the time is warm, more so where its pitch is loud */
+		CREW(16) for (int y = 0; y < rows; y++) /* the time is warm, more so where its pitch is loud */
 			for (int x = 0; x < FW; x += 2) {
 				const uint8_t *m = &wm_in[y * 2][x * 2];
 				if (!(m[0] | m[2]))
@@ -400,7 +394,7 @@ static void updraft_step(void)
 		r[k] = wave[k];
 		a[k] = wave[k] > 0 ? 170 * expf(-wave[k] / 130) : 0;
 	}
-	for (int y = 0; y < rows; y++)
+	CREW(16) for (int y = 0; y < rows; y++)
 		for (int x = 0; x < FW; x++) {
 			float g = (h[y][LV_MIN(x + 1, FW - 1)] - h[y][LV_MAX(x - 1, 0)]) * 1500 + (h[LV_MIN(y + 1, rows - 1)][x] - h[LV_MAX(y - 1, 0)][x]) * 700;
 			for (int k = 0; k < 4; k++)
@@ -466,7 +460,7 @@ static void turing_step(void)
 		float(*u)[TU_W + 8] = tu_u[page], (*v)[TU_W + 8] = tu_v[page];
 		page ^= 1;
 		float(*nu)[TU_W + 8] = tu_u[page], (*nv)[TU_W + 8] = tu_v[page];
-		for (int y = 1; y <= rows; y++)
+		CREW(40) for (int y = 1; y <= rows; y++)
 			for (int x = 4; x < TU_W + 4; x += 4) {
 #define LAP(a) (.2f * (*(v4f *)&a[y - 1][x] + *(v4f *)&a[y + 1][x] + *(v4f *)&a[y][x - 1] + *(v4f *)&a[y][x + 1]) + \
 		.05f * (*(v4f *)&a[y - 1][x - 1] + *(v4f *)&a[y - 1][x + 1] + *(v4f *)&a[y + 1][x - 1] + *(v4f *)&a[y + 1][x + 1]) - a4)
@@ -508,7 +502,7 @@ static void turing_step(void)
 		out[i] = fx_mix(fx_mix(fx_mix(c[0], c[1], a), body, b), c[3], d * (.55f + .45f * wm.mid + wm.bolt));
 	}
 	const float(*v)[TU_W + 8] = tu_v[page];
-	for (int y = 0; y < rows * 2; y++) {
+	CREW(16) for (int y = 0; y < rows * 2; y++) {
 		float q = (y & 1) * .5f;
 		const float *a = v[y / 2 + 1], *b = v[y / 2 + 2];
 		for (int x = 0; x < TU_W; x++) {
@@ -565,7 +559,7 @@ static void drift_step(void)
 	for (int turn = wm.enter ? 70 : fx.dt > 0 ? 1 : 0; turn > 0; turn--) {
 		float dt = wm.enter ? .035f : fminf(fx.dt, .07f), t = fx.t * .10f;
 		typedef uint8_t u16 __attribute__((vector_size(16), aligned(1), may_alias));
-		for (int y = 0; y < rows; y++)
+		CREW(40) for (int y = 0; y < rows; y++)
 			for (int x = 0; x < PW; x += 16) {
 				u16 *v = (u16 *)&glow[y][x];
 				*v -= (*v >> 4) + ((u16)(*v > 0) & 1);
@@ -607,7 +601,7 @@ static void drift_step(void)
 			p[i].x = nx, p[i].y = ny;
 		}
 	}
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		for (int x = 0; x < PW; x += 4) {
 			uint32_t g;
 			memcpy(&g, &glow[y][x], 4);

@@ -22,7 +22,7 @@ static inline float vz_ease(float x) /* 0..1 */
 }
 static void vz_mesh(vz_map map)
 {
-	for (int j = 0; j < FH / VZ_C + 2; j++)
+	CREW(4) for (int j = 0; j < FH / VZ_C + 2; j++)
 		for (int i = 0; i < FW / VZ_C + 2; i++) {
 			float x = i * VZ_C - FW / 2, y = j * VZ_C - vz_rows / 2.f, dx = 0, dy = 0;
 			map(x, y, &dx, &dy);
@@ -30,7 +30,7 @@ static void vz_mesh(vz_map map)
 		}
 }
 #define VZ_WALK(type, from, to, ...) \
-	for (int y = 0; y < vz_rows; y++) { \
+	CREW(16) for (int y = 0; y < vz_rows; y++) { \
 		float v = (y % VZ_C) / (float)VZ_C; \
 		int j = y / VZ_C; \
 		for (int b = 0; b < FW / VZ_C; b++) { \
@@ -173,7 +173,7 @@ static void vz_tick(int turn)
 static void vz_show(const uint32_t *out, const uint32_t *in)
 {
 	int16_t(*p)[FW + 8] = vz_p[vz_page];
-	for (int y = 0; y < vz_rows; y++) {
+	CREW(16) for (int y = 0; y < vz_rows; y++) {
 		for (int x = 0; x < FW; x++)
 			wm_f[y][x] = p[y][x] * vz_shade[y][x] >> 12;
 		wm_f[y][FW] = wm_f[y][FW - 1];
@@ -519,7 +519,7 @@ static void superscope_step(void)
 					dy_film[vz_page][y + j][x] = dy_film[vz_page][y + j][x + 1] = 0xe6f6ff;
 			}
 	}
-	for (int y = 0; y < vz_rows; y++) {
+	CREW(16) for (int y = 0; y < vz_rows; y++) {
 		for (int x = 0; x < FW; x++)
 			wm_c[y][x] = dy_mix(ground, dy_film[vz_page][y][x], vz_shade[y][x] + 1);
 		wm_c[y][FW] = wm_c[y][FW - 1];
@@ -852,7 +852,7 @@ static void chrome_step(void)
 			}
 	}
 	vz_colours(out, in, (uint32_t[]){c[4], fx_mix(c[4], c[5], .55f), c[5], 0xffffff});
-	for (int y = -CH_R + 3; y < CH_R - 3; y++) {
+	CREW(16) for (int y = -CH_R + 3; y < CH_R - 3; y++) {
 		float half = sqrtf((CH_R - 3) * (CH_R - 3) - y * y);
 		const int16_t *p = vz_p[vz_page][vz_rows / 2 + (y >> 1)], *q = p + ((y & 1) ? FW + 8 : 0);
 		for (int x = -half; x <= half; x++) {

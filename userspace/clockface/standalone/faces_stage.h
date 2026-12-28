@@ -117,7 +117,7 @@ static void ferro_step(void)
 	}
 	int rows = st(FE_H, PH - FE_Y - 100);
 	rows = LV_MIN(rows, st(FE_H, 330));
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		float sway = wind * sinf(y * .045f + t * 1.3f);
 		for (int x = 0; x < PW; x += 4) {
 			v4f a = *(v4f *)&fe_far[0][y][x], b = *(v4f *)&fe_far[1][y][x];
@@ -143,7 +143,7 @@ static void ferro_step(void)
 			}
 	}
 	/* height of the surface */
-	for (int y = 0; y < rows; y++)
+	CREW(16) for (int y = 0; y < rows; y++)
 		for (int x = 0; x < PW; x += 4) {
 			v4f s = *(v4f *)&fe_spike[y][x] * *(v4f *)&pull[x], d = *(v4f *)&fe_d[y][x] + s * .9f, q = v_clamp(d * (1.f / FE_REACH));
 			*(v4f *)&fe_d[y][x] = d;
@@ -153,7 +153,7 @@ static void ferro_step(void)
 	memcpy(fe_z[rows + 1], fe_z[rows], sizeof fe_z[0]);
 	uint32_t warm = fx_mix(temp_color(fx.celsius), 0xffffff, .15f), cold = fx_mix(warm, 0x6a5bff, .55f);
 	const float wr = warm >> 16 & 255, wg = warm >> 8 & 255, wb = warm & 255, cr = cold >> 16 & 255, cg = cold >> 8 & 255, cb = cold & 255;
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		int Y = y + FE_Y, first = PW, last = -1;
 		const float *shadow = fe_d[LV_MAX(y - 15, 0)];
 		for (int x = 0; x < PW; x += 4) {

@@ -267,6 +267,7 @@ static void scope_layout(void)
 #define GR_CX 400
 #define GR_PITCH 8.4f
 #define GR_END 404 /* the paper below stays plain */
+static int gr_cy; /* the middle these are for */
 static float gr_turn[PH][PW];	  /* how many windings out, where the line is */
 static uint16_t gr_r[PH][PW / 4]; /* distance from the middle, and direction, of each group of four */
 static uint8_t gr_dir[PH][PW / 4], gr_mask[2][PH * PW];
@@ -287,10 +288,10 @@ static void groove_paint(uint32_t *out, const struct sky_job *j)
 static void groove_step(void)
 {
 	static char shown[6];
-	static int cy;
 	int middle = st(206, 118);
-	if (cy != middle || !gr_turn[0][0]) {
-		cy = middle;
+	const int cy = middle;
+	if (gr_cy != middle || !gr_turn[0][0]) {
+		gr_cy = middle;
 		*shown = 0;
 		for (int y = 0; y < PH; y++)
 			for (int x = 0; x < PW; x++) {

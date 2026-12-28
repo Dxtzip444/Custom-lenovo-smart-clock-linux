@@ -4,9 +4,11 @@
     uv run --with pillow tools/preview_faces.py sheet OUT.png "face=pulse cond=rainy" "face=liquid" ...
     uv run --with pillow tools/preview_faces.py gif OUT.gif "face=swarm time=10:07:57 frames=80"
     uv run --with pillow tools/preview_faces.py thumbs [face ...]
+    SONG=/path/song.wav uv run --with pillow tools/preview_faces.py versions [face ...]
 
 PREVIEW is the command that runs the binary from `make -C userspace/clockface preview`. On a Mac with an
 OrbStack build machine: PREVIEW="orb -m clockbuild -u root /root/build/preview-out/preview"
+`versions` makes the pictures of the faces that come in two versions, while they hear SONG.
 A face that hears music is shown playing with: sound=/path/song.wav from=12 lead=12400 media=playing
 Options of a shot are listed in userspace/clockface/standalone/preview.c.
 """
@@ -118,6 +120,17 @@ def main():
             shots = [f"face={n} " + THUMB_SHOTS.get(n, "").replace("*", music) for n in names]
             for name, frames in zip(names, pool.map(render, shots)):
                 frames[0].resize((160, 96), Image.LANCZOS).save(THUMBS / f"{name}.png", optimize=True)
+        elif mode == "versions":
+            source = (ROOT / "standalone/overlay/usr/local/bin/clockd.py").read_text()
+            names = args or sorted(eval(source.split("TWO_VERSIONS = ")[1].split("}")[0] + "}"))
+            song = f"sound={shlex.quote(os.environ['SONG'])} from={os.environ.get('SONG_AT', '12')} lead=9000 "
+            shots = [f"face={n} v={v} {song}" + THUMB_SHOTS.get(n, "") for n in names for v in (1, 2)]
+            for i, frames in enumerate(pool.map(render, shots)):
+                name = names[i // 2] + ("_v2" if i % 2 else "")
+                if i % 2:
+                    frames[0].resize((160, 96), Image.LANCZOS).save(THUMBS / f"{name}.png", optimize=True)
+                large = frames[0].resize((368, 221), Image.LANCZOS).quantize(255, dither=Image.Dither.FLOYDSTEINBERG)
+                large.save(THUMBS / f"{name}_large.png", optimize=True)
         else:
             raise SystemExit(__doc__)
 

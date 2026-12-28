@@ -64,7 +64,7 @@ static void stack_step(void)
 		memcpy(row, gone, PW);
 	}
 	uint32_t face_ = c[0];
-	for (int y = 0; y < rows; y++) {
+	CREW(16) for (int y = 0; y < rows; y++) {
 		const uint8_t *row = deep + y * PW;
 		for (int x = 0; x < PW; x += 4) {
 			uint32_t t;
@@ -208,7 +208,7 @@ static void corridor_step(void)
 		}
 	}
 	float t = fx.t, sway = 34 * sinf(t * .17f) + 40 * wm.wx * wm.wind, fog = .30f + 1.6f * wm.haze + .5f * wm.white;
-	for (int y = 0; y < rows / 2; y++) {
+	CREW(8) for (int y = 0; y < rows / 2; y++) {
 		float d = fabsf(y * 2 - mid) / (st(240, 110)), near = 1 / fmaxf(d, .012f); /* near: how far away */
 		if (d < .02f) {
 			for (int x = 0; x < FW; x++)
@@ -439,7 +439,7 @@ static void envelope_step(void)
 		wm_wire(pin[k][0], pin[k][1], x, y, c, fminf(.26f + .55f * loud + .5f * drop + .25f * wm.kick + .6f * fminf(wm.bolt, 1), 1), true);
 	}
 #undef PIN
-	for (int y = 0; y < rows; y++) /* a quiet place for thin type */
+	CREW(16) for (int y = 0; y < rows; y++) /* a quiet place for thin type */
 		for (int x = 0; x < PW; x += 4) {
 			v4f far = *(v4f *)&wm_far[LV_MIN(y, FE_H - 1)][x];
 			if (far[0] > -16 || far[3] > -16)

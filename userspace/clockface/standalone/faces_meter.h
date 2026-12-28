@@ -406,7 +406,7 @@ static void riso_step(void)
 	}
 	const uint32_t blue = 0x1c63b7, pink = 0xff4f79, both = 0x3b2a78;
 	int dx = lroundf(slip), dy = lroundf(slip * .35f);
-	for (int y = 2; y < low; y++) {
+	CREW(16) for (int y = 2; y < low; y++) {
 		const uint8_t *ma = mask[LV_MIN(LV_MAX(y + dy, 0), PH)] + 32 + dx, *mb = mask[LV_MIN(LV_MAX(y - dy, 0), PH)] + 32 - dx;
 		float deep = .22f + .30f * smooth(low - 220, low, y);
 		for (int x = 0; x < PW; x += 4) {
