@@ -21,7 +21,8 @@ Swipe up to adjust **brightness** or turn automatic brightness back on. Swipe
 sideways or down for the forecast. Long-press the time to browse [all 39 clock faces](standalone/overlay/usr/local/share/clock/thumbs/).
 
 - **Alarms** — Set up to six alarms. Choose repeat days, a sound and an optional math
-  challenge. Each snooze lasts nine minutes. Math alarms allow one snooze.
+  challenge. Spotify songs, playlists and uploaded sounds repeat until you snooze
+  or dismiss the alarm. Each snooze lasts nine minutes. Math alarms allow one snooze.
 - **Sounds** — Use a built-in chime or upload your own audio from your phone. If a
   Spotify alarm fails to start or stalls, the clock plays a local sound.
 - **Music** — Search Spotify, browse playlists and Liked Songs, then choose **Play now**

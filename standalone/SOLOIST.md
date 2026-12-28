@@ -56,4 +56,6 @@ done
 
 4. Run `clock-prepare` after installing the private runtime to set its ownership. Run `/usr/local/bin/clock-soloist --version`. Use `/usr/local/bin/clock-soloist setup-api-key` and enter your own [Soloist key](https://developer.spotify.com/dashboard/soloist) at the private prompt. Run `touch /data/soloist/enabled`. With the updated inittab loaded, select **Smart Clock Audio** once in Spotify Connect. Check that `/usr/local/bin/clock-soloist ctl status` reports a login.
 
-For a shuffled alarm, the clock selects a random track from the library's returned list and repeats it for the ring. Liked Songs also uses the library to select a playable track. A specific saved song can start without a library query. A failed stream falls back to the configured local sound.
+A playlist alarm loops the full playlist. Soloist starts the playlist in order. With Shuffle on, the clock advances once into the shuffled queue if Soloist confirms shuffle and repeat in the first two seconds of playback. If confirmation arrives later, the first track continues and shuffle applies to subsequent songs.
+
+Liked Songs repeats one track from the library list, chosen at random with Shuffle on or from the start of the list with Shuffle off. A specific saved song repeats without a library query. A failed stream falls back to the configured local sound. Music alarms keep ringing until you snooze or dismiss them.
