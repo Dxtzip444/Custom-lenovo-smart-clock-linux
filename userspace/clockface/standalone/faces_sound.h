@@ -17,7 +17,7 @@ static bool song_on(void)
 /* The usual footer. While music plays, the song takes the place of weather and alarm. */
 static void listen_footer(int y, uint32_t col, bool icon)
 {
-	if (!song_on()) {
+	if (!song_on() || !info_auto) {
 		footer(y, col, icon);
 		return;
 	}

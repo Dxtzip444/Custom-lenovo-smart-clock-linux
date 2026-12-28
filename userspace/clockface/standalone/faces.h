@@ -533,6 +533,12 @@ static void nixie(int i, int d, bool animate)
 #include "faces_stage.h"
 #include "faces_meter.h"
 #include "faces_glitch.h"
+#include "kit.h"
+#include "faces_liquid.h"
+#include "faces_print.h"
+#include "faces_form.h"
+#include "faces_code.h"
+#include "faces_player.h"
 static void render_face(void)
 {
 	static char old[6];
@@ -647,9 +653,14 @@ static void render_face(void)
 		return;
 	}
 	int y = cur_face == FACE_NIXIE ? 420 : cur_face == FACE_HORIZON ? 404 : 360;
+	uint32_t col = cur_face == FACE_NIXIE ? 0xd89a68 : W_;
+	if (wm_info("SemiBold", 27, cur_face == FACE_STANDBY_NIGHT ? 0xc42a20 : col, y, true)) {
+		if (!lv_obj_is_hidden(np_pill) && cur_face != FACE_NIXIE)
+			lv_obj_set_hidden(foot, true);
+		return;
+	}
 	foot = box(face, 0, y, 800, 66, 0, 0);
 	lv_obj_set_style_bg_opa(foot, 0, 0);
-	uint32_t col = cur_face == FACE_NIXIE ? 0xd89a68 : W_;
 	if (cur_face == FACE_CLASSIC) {
 		snprintf(detail, sizeof detail, *w_text ? "%s   ·   %s" : "%s", date, w_text);
 		text_at(foot, semi(strlen(detail) > 44 ? 28 : 32), 0xe4e4ea, detail, LV_ALIGN_CENTER, 0, 0);
@@ -729,4 +740,36 @@ static const struct face_op face_ops[N_FACES] = {
     [FACE_SMEAR] = {glitch_paint, 0, smear_layout, smear_step, 33, .hears = true},
     [FACE_LOOP] = {glitch_paint, 0, loop_layout, loop_step, 33, .hears = true},
     [FACE_TRACER] = {glitch_paint, 0, tracer_layout, tracer_step, 33, .hears = true},
+    [FACE_DYE] = {wm_dark_paint, 0, dye_layout, dye_step, 40, .hears = true},
+    [FACE_RIPPLE] = {wm_dark_paint, 0, ripple_layout, ripple_step, 33, .hears = true},
+    [FACE_MARBLE] = {marble_paint, 0, marble_layout, marble_step, 50, .hears = true},
+    [FACE_UPDRAFT] = {updraft_paint, 0, updraft_layout, updraft_step, 40, .hears = true},
+    [FACE_TURING] = {wm_dark_paint, 0, turing_layout, turing_step, 40, .hears = true},
+    [FACE_DRIFT] = {drift_paint, 0, drift_layout, drift_step, 33, .hears = true},
+    [FACE_POSTER] = {poster_paint, 0, poster_layout, poster_step, 40, .hears = true},
+    [FACE_DITHER] = {dither_paint, 0, dither_layout, dither_step, 50, .hears = true},
+    [FACE_PACK] = {pack_paint, 0, pack_layout, pack_step, 40, .hears = true},
+    [FACE_INTAGLIO] = {intaglio_paint, 0, intaglio_layout, intaglio_step, 50, .hears = true},
+    [FACE_RELIEF] = {wm_dark_paint, 0, relief_layout, relief_step, 40, .hears = true},
+    [FACE_MOIRE] = {wm_dark_paint, 0, moire_layout, moire_step, 40, .hears = true},
+    [FACE_STACK] = {stack_paint, 0, stack_layout, stack_step, 40, .hears = true},
+    [FACE_FACET] = {wm_dark_paint, 0, facet_layout, facet_step, 40, .hears = true},
+    [FACE_CORRIDOR] = {wm_dark_paint, 0, corridor_layout, corridor_step, 33, .hears = true},
+    [FACE_ORB] = {orb_paint, 0, orb_layout, orb_step, 40, .hears = true},
+    [FACE_LIDAR] = {wm_dark_paint, 0, lidar_layout, lidar_step, 40, .hears = true},
+    [FACE_ENVELOPE] = {wm_dark_paint, 0, envelope_layout, envelope_step, 40, .hears = true},
+    [FACE_RULE] = {wm_dark_paint, 0, rule_layout, rule_step, 40, .hears = true},
+    [FACE_QUAD] = {quad_paint, 0, quad_layout, quad_step, 40, .hears = true},
+    [FACE_TRUCHET] = {truchet_paint, 0, truchet_layout, truchet_step, 33, .hears = true},
+    [FACE_FILM] = {wm_dark_paint, 0, film_layout, film_step, 40, .hears = true},
+    [FACE_REEDED] = {wm_dark_paint, 0, reeded_layout, reeded_step, 40, .hears = true},
+    [FACE_ISOBAR] = {isobar_paint, 0, isobar_layout, isobar_step, 50, .hears = true},
+    [FACE_PRESET] = {wm_dark_paint, 0, vz_layout, preset_step, 33, .hears = true},
+    [FACE_DYNAMO] = {wm_dark_paint, 0, vz_layout, dynamo_step, 33, .hears = true},
+    [FACE_VAPOR] = {wm_dark_paint, 0, vz_layout, vapor_step, 40, .hears = true},
+    [FACE_NEEDLES] = {wm_dark_paint, 0, vz_layout, needles_step, 33, .hears = true},
+    [FACE_EMBERS] = {wm_dark_paint, 0, vz_layout, embers_step, 33, .hears = true},
+    [FACE_SUPERSCOPE] = {wm_dark_paint, 0, vz_layout, superscope_step, 33, .hears = true},
+    [FACE_SKIN] = {skin_paint, 0, skin_layout, skin_step, 40, .hears = true},
+    [FACE_CHROME] = {chrome_paint, 0, chrome_layout, chrome_step, 33, .hears = true},
 };

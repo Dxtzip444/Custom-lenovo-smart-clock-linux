@@ -336,6 +336,8 @@ static void read_settings(void)
 			icon_style = !strcmp(v, "meteocons") ? STYLE_METEOCONS : STYLE_HA;
 		else if (!strcmp(line, "numerals"))
 			california = !strcmp(v, "california");
+		else if (!strcmp(line, "info"))
+			info_auto = !info_read(v);
 		else if (!strcmp(line, "ip"))
 			COPY(cur_ip, v);
 		else if (!strcmp(line, "city"))
@@ -349,6 +351,8 @@ static void read_settings(void)
 	dirty = true;
 	if (view == STYLE || view == SYSTEM || view == GALLERY)
 		settings(view);
+	else if (view == LAYOUT)
+		info_page(NULL);
 }
 static bool weather_old(const char *path)
 {

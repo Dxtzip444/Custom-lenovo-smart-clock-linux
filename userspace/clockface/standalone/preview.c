@@ -169,9 +169,9 @@ int main(int argc, char **argv)
 	put(UI_ALARMS_FILE, "1|1|7|0|Weekdays|sound|chime.wav|1|chime.wav||Morning|off|65|30\n");
 	put(UI_SOUNDS_FILE, "chime.wav\n");
 	put(UI_SETTINGS_FILE,
-	    "face=%s\naccent=%s\ntime_format=%s\nweather_bg=%s\nclock_anim=%s\nnight_mode_manual=%s\n"
+	    "face=%s\ninfo=%s\naccent=%s\ntime_format=%s\nweather_bg=%s\nclock_anim=%s\nnight_mode_manual=%s\n"
 	    "icon_style=%s\nnumerals=%s\nsp_connected=1\n",
-	    OPT("face", "standby_bold"), OPT("accent", "#ff9f0a"), OPT("format", "12"), OPT("scene", "1"),
+	    OPT("face", "standby_bold"), OPT("info", "auto"), OPT("accent", "#ff9f0a"), OPT("format", "12"), OPT("scene", "1"),
 	    OPT("motion", "1"), OPT("night", "0"), OPT("icons", "ha"), OPT("numerals", "arabic"));
 
 	bool bench = *OPT("bench", ""); /* time only, no images */
@@ -199,6 +199,13 @@ int main(int argc, char **argv)
 		home();
 		if (strcmp(OPT("panel", ""), "brightness"))
 			settings(!strcmp(OPT("panel", ""), "style") ? STYLE : GALLERY);
+		for (int i = 0; i < N_FOLDERS; i++)
+			if (!strcmp(OPT("panel", ""), folders[i].name)) {
+				open_folder = i;
+				settings(GALLERY);
+			}
+		if (!strcmp(OPT("panel", ""), "info"))
+			info_page(NULL);
 	}
 	wait_painter();
 	run(lead);

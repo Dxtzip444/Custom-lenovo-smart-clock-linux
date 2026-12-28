@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
@@ -39,7 +40,8 @@ static void *test_malloc(size_t n)
 #define malloc(n) test_malloc(n)
 static atomic_int stop_requests, snooze_requests;
 static atomic_bool reject_answer;
-static atomic_int play_requests, joins;
+static atomic_int play_requests, joins, saves;
+static char saved[128]; /* the last settings sent */
 static char *http_sync_req(const char *method, const char *path, const char *body)
 {
 	if (!strcmp(path, "/api/ui/wifi")) {
@@ -53,6 +55,10 @@ static char *http_sync_req(const char *method, const char *path, const char *bod
 		}
 		assert(strstr(body, "\"ssid\":\"486f6d65\"") && strstr(body, "\"password\":\"qqqqqqq^\""));
 		return strdup("OK 192.0.2.4");
+	}
+	if (!strcmp(path, "/api/settings")) {
+		snprintf(saved, sizeof saved, "%s", body);
+		saves++;
 	}
 	if (!strcmp(path, "/api/spotify/play")) {
 		assert(!strcmp(body, "{\"uri\":\"spotify:track:test\",\"shuffle\":false}"));
@@ -531,7 +537,7 @@ static void listen_to_faces(void)
 		advance(900);
 		assert(snd.on && !snd.alarm && snd.live > .9f && snd.beats);
 	}
-	assert(heard == 16);
+	assert(heard == 48);
 	for (int f = 0; f < N_FACES; f++) { /* the face can change while the alarm rings */
 		bool hears = face_ops[f].hears;
 		cur_face = f;
@@ -572,6 +578,64 @@ static void listen_to_faces(void)
 	playing = false;
 	advance(4000);
 	assert(home_visible() && !snd.on && snd.live < .01f);
+}
+static void expect_saved(const char *body)
+{
+	for (int tries = 0; !saves && tries < 2000; tries++)
+		usleep(1000);
+	assert(saves == 1 && !strcmp(saved, body));
+	saves = 0;
+}
+/* Every face is in one folder. A folder opens, its faces can be chosen, and the readouts can be moved. */
+static void test_folders(void)
+{
+	int seen[N_FACES] = {0};
+	for (int i = 0; i < N_FOLDERS; i++) {
+		assert(folders[i].n > 3 && folders[i].n <= 12);
+		for (int k = 0; k < folders[i].n; k++)
+			seen[folders[i].face[k]]++;
+	}
+	for (int i = 0; i < N_FACES; i++)
+		assert(seen[i] == 1);
+	saves = 0;
+	cur_face = folders[0].face[1];
+	settings(GALLERY);
+	advance(60);
+	tap(560, 170, GALLERY); /* the second folder */
+	assert(open_folder == 1);
+	tap(90, 42, GALLERY);
+	assert(open_folder == -1);
+	tap(200, 170, GALLERY);
+	assert(open_folder == 0);
+	tap(300, 140, HOME); /* its second face */
+	char want[80];
+	snprintf(want, sizeof want, "{\"face\":\"%s\"}", face_defs[folders[0].face[1]].id);
+	expect_saved(want);
+
+	settings(STYLE);
+	advance(60);
+	tap(575, 330, LAYOUT);
+	assert(info_auto);
+	tap(270, 335, LAYOUT); /* the date, below in the middle */
+	expect_saved("{\"info\":\"bc,tr,bl,br\"}");
+	fixture(UI_SETTINGS_FILE, "face=standby_bold\nweather_bg=0\ninfo=bc,tr,bl,br\n");
+	advance(1200);
+	assert(view == LAYOUT && !info_auto && info_place[0] == 4);
+	tap(650, 196, LAYOUT); /* weather */
+	assert(info_item == 1);
+	tap(110, 335, LAYOUT); /* where high and low stand: they change places */
+	expect_saved("{\"info\":\"bc,bl,tr,br\"}");
+	tap(650, 430, LAYOUT);
+	expect_saved("{\"info\":\"bc,off,bl,br\"}");
+	tap(200, 430, LAYOUT);
+	expect_saved("{\"info\":\"auto\"}");
+	assert(!info_read("tl,tr,bl") && !info_read("auto") && info_place[0] == 4);
+	fixture(UI_SETTINGS_FILE, "face=standby_bold\nweather_bg=0\ninfo=auto\n");
+	advance(1200);
+	assert(info_auto);
+	info_item = 0;
+	tap(95, 42, STYLE);
+	tap(82, 42, HOME);
 }
 /* Without arguments everything. With 0 to 3 a quarter of the face checks, to run them side by side. */
 int main(int argc, char **argv)
@@ -647,6 +711,7 @@ int main(int argc, char **argv)
 	release();
 	assert(view == GALLERY);
 	tap(95, 47, HOME);
+	test_folders();
 	press(150, 200, 120);
 	for (int i = 1; i <= 6; i++)
 		press(150 + i * 60, 200, 110);

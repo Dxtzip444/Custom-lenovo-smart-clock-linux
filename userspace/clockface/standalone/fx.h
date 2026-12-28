@@ -423,15 +423,15 @@ static const void *font_bytes(const char *name, size_t *len)
 		const char *name;
 		void *bytes;
 		size_t length;
-	} files[16];
+	} files[24];
 	int k = 0;
 	pthread_mutex_lock(&font_mu);
-	while (k < 15 && files[k].name && strcmp(files[k].name, name))
+	while (k < 23 && files[k].name && strcmp(files[k].name, name))
 		k++;
 	if (!files[k].name) {
 		char path[256];
 		snprintf(path, sizeof path, ART_DIR "fonts/%s%s.ttf",
-			 strncmp(name, "Barlow", 6) ? "InterDisplay-" : "", name);
+			 strchr(name, '-') ? "" : "InterDisplay-", name);
 		files[k].bytes = read_file(path, &files[k].length);
 		files[k].name = name;
 	}
@@ -448,7 +448,7 @@ struct glyph {
 };
 static const struct glyph *glyph(const char *font, int size, int ch)
 {
-	static struct glyph cache[768]; /* every size a face uses, for ten digits, and again while an alarm rings */
+	static struct glyph cache[1536]; /* every size a face uses, for ten digits, and again while an alarm rings */
 	static int n;
 	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 	static const struct glyph none;
@@ -462,7 +462,7 @@ static const struct glyph *glyph(const char *font, int size, int ch)
 	size_t len = 0;
 	const void *bytes = font_bytes(font, &len);
 	stbtt_fontinfo info;
-	if (n < 768 && bytes && stbtt_InitFont(&info, bytes, 0)) {
+	if (n < 1536 && bytes && stbtt_InitFont(&info, bytes, 0)) {
 		struct glyph *g = &cache[n++];
 		float s = stbtt_ScaleForMappingEmToPixels(&info, size);
 		int adv, lsb;
