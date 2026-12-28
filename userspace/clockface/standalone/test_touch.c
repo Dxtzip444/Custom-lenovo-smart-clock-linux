@@ -605,6 +605,45 @@ static void listen_to_faces(void)
 	advance(4000);
 	assert(home_visible() && !snd.on && snd.live < .01f);
 }
+/* Both versions of Phase draw with the same dots. None of the first one's are left in the second, moving or still. */
+static int first_dots(void)
+{
+	int n = 0;
+	for (int r = 0; r < PS_ROWS; r++)
+		for (int c = 0; c < PS_COLS; c++)
+			n += ps_lean[r][c] < -.01f;
+	return n;
+}
+static void test_phase_dots(void)
+{
+	static uint32_t after[PW * PH], clean[PW * PH];
+	playing = true;
+	for (int still = 0; still < 2; still++) {
+		motion = true;
+		pick(FACE_PHASE);
+		dirty = true;
+		advance(900);
+		assert(first_dots()); /* only the first version leans to the left */
+		motion = !still;
+		if (still) {
+			picture(after, FACE_PHASE + N_FACES, true, wall);
+			memset(ps_heat, 0, sizeof ps_heat);
+			memset(ps_lean, 0, sizeof ps_lean);
+			picture(clean, FACE_PHASE + N_FACES, true, wall);
+			assert(!unlike(after, clean));
+		} else {
+			pick(FACE_PHASE + N_FACES);
+			dirty = true;
+			advance(60);
+		}
+		assert(!first_dots());
+	}
+	motion = true;
+	playing = false;
+	pick(FACE_STANDBY_BOLD);
+	dirty = true;
+	advance(4000);
+}
 static void expect_saved(const char *body)
 {
 	for (int tries = 0; !saves && tries < 2000; tries++)
@@ -873,8 +912,10 @@ int main(int argc, char **argv)
 	home();
 	advance(120);
 	draw_faces(argc > 1 ? atoi(argv[1]) : -1);
-	if (argc < 2 || atoi(argv[1]) == 3)
+	if (argc < 2 || atoi(argv[1]) == 3) {
 		listen_to_faces();
+		test_phase_dots();
+	}
 	unlink(ALARM_FILE);
 	unlink(UI_SETTINGS_FILE);
 	unlink(UI_ALARMS_FILE);
