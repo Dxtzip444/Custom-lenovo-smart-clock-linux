@@ -126,14 +126,13 @@ static void mosh2_step(void)
 						}
 			/* the time, block by block. A hit sends some of them the wrong way, and a few are missing. */
 			float hurt = fmaxf(kick * kick * kick, .7f * snare * snare * snare), luck = h2(bx / 2 + 50, by + (int)epoch * 5);
-			int ox = 0, oy = 0;
+			int ox = 0, oy = 0, split = lroundf(live * (7 * snare * snare + 5 * kick * kick)), room = GL_PAD - split;
 			if (hurt > .02f && luck < .30f + .3f * ear.drop) {
-				ox = lroundf(clampf((h2(by, (int)epoch + bx / 3) - .5f) * 190 * hurt, -90, 90));
+				ox = lroundf(clampf((h2(by, (int)epoch + bx / 3) - .5f) * 190 * hurt, -LV_MIN(room, 90), LV_MIN(room, 90)));
 				oy = lroundf((h2(bx / 3, (int)epoch + 7) - .5f) * 70 * hurt);
 			}
 			if (hurt > .35f && luck > .94f)
 				continue;
-			int split = lroundf(live * (7 * snare * snare + 5 * kick * kick));
 			for (int j = 0; j < 16; j++) {
 				int my_ = y + j - oy;
 				if ((unsigned)my_ >= PH)
@@ -173,7 +172,7 @@ static void smear2_step(void)
 				on[r][c] = g.mask[r * 3 + 1][GL_PAD + c * 4 + 2] >= 128;
 	uint32_t lut[256];
 	float h = ear.hue;
-	const struct stop s[] = {{0, 0x040407}, {.10f, fx_mix(0x040407, tint(h + .72f), .45f)}, {.30f, tint(h + .82f)}, {.55f, tint(h)}, {.76f, fx_mix(0x3a0f6e, tint(h + .80f), .55f)}, {.92f, 0x2a0d55}, {1, 0x1c0840}};
+	const struct stop s[] = {{0, 0x040407}, {.10f, fx_mix(0x040407, tint(h + .72f), .45f)}, {.30f, tint(h + .82f)}, {.55f, tint(h)}, {.76f, fx_mix(0x3a0f6e, tint(h + .80f), .55f)}, {.92f, 0x2a0d55}};
 	me_palette(lut, s, 6);
 	float live = snd.live, kick = ear.kick * live, snare = ear.snare * live;
 	unsigned epoch = hits();

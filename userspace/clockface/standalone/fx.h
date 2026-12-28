@@ -338,11 +338,15 @@ static void fx_line_in(int top, int low, float x0, float y0, float x1, float y1,
 	float upright = 1 / sqrtf(1 + m * m), body0 = fminf(s0, s1) + 2 * r + 1, body1 = fmaxf(s0, s1) - 2 * r - 1;
 	for (int s = from; s <= to; s++) {
 		float mid = o + (clampf(s, fminf(s0, s1), fmaxf(s0, s1)) - s0) * m;
-		int p1 = floorf(mid - half), p2 = ceilf(mid + half), end = p2, start = p1;
+		int p1 = floorf(mid - half), p2 = ceilf(mid + half);
 		if (flat) {
 			p1 = LV_MAX(p1, top);
 			p2 = LV_MIN(p2, low);
-		}
+			if (p1 > p2)
+				continue;
+			fx_mark(s, p1, s, p2);
+		} else
+			fx_mark(p1, s, p2, s);
 		if (s > body0 && s < body1) { /* away from the round ends the distance is a plain difference */
 			for (int p = p1; p <= p2; p++) {
 				float cover = r - fabsf(p - mid) * upright;
@@ -358,10 +362,6 @@ static void fx_line_in(int top, int low, float x0, float y0, float x1, float y1,
 			if (d2 < r * r)
 				fx_px(px, py, c, k * clampf(r - sqrtf(d2), 0, 1));
 		}
-		if (flat)
-			fx_mark(s, start, s, end);
-		else
-			fx_mark(start, s, end, s);
 	}
 }
 static void fx_line(float x0, float y0, float x1, float y1, float w, uint32_t c, float a)

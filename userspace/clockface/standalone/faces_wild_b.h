@@ -959,9 +959,9 @@ static void murmur2_step(void)
 		wing = fx.still ? i % 3 : wing == 3 ? 1 : wing;
 		show[i] = (typeof(show[i])){ink, LV_CLAMP(-9999, X, 9999), LV_CLAMP(-9999, Y, 9999), wing, size, fast > 190};
 	}
-	CREW(1) for (int top = 0; top < PH; top += 40) /* they overlap: every band draws all of them, in order */
+	CREW(1) for (int top = 0; top < PH; top += 3 * FX_T) /* they overlap: every band draws all of them, in order */
 		for (int i = 0; i < MU_N; i++) {
-			int X = show[i].X, Y = show[i].Y, low = top + 39;
+			int X = show[i].X, Y = show[i].Y, low = top + 3 * FX_T - 1;
 			if (show[i].fast) { /* a fast bird is a stroke of light */
 				float y1 = mu[i].y, y2 = y1 - mu[i].vy * .040f;
 				if (fmaxf(y1, y2) + 4 > top && fminf(y1, y2) - 4 < low)
@@ -971,7 +971,7 @@ static void murmur2_step(void)
 				continue;
 			for (int y = LV_MAX(0, top - Y); y < LV_MIN(8, low + 1 - Y); y++)
 				fx_row(X & ~3, Y + y, 16, show[i].ink, bird[show[i].wing][show[i].size][X & 3][y], 257, false);
-			fx_mark(X, Y, X + 11, Y + 7);
+			fx_mark(X, LV_MAX(Y, top), X + 11, LV_MIN(Y + 7, low));
 		}
 }
 

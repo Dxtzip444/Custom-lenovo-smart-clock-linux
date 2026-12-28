@@ -272,6 +272,10 @@ static void wm_move(float weight, float slice)
 				if (x + s >= 0 && x + s <= PW - 4)
 					for (int k = 0; k < 4; k++)
 						to[x + s + k] = v[k];
+				else
+					for (int k = 0; k < 4; k++)
+						if ((unsigned)(x + s + k) < PW)
+							to[x + s + k] = v[k];
 			}
 			continue;
 		}
@@ -604,7 +608,7 @@ static bool wm_info(const char *f, int size, uint32_t c, int y, bool plate)
 		}
 		if (plate && above && lv_obj_get_child_count(p) > before) {
 			lv_obj_t *l = lv_obj_get_child(p, -1);
-			lv_obj_set_style_bg_color(l, lv_color_hex(light > 1280 ? 0x0b0c11 : 0xf6f5ef), 0);
+			lv_obj_set_style_bg_color(l, lv_color_hex(light > 1280 || cur_face == FACE_STANDBY_NIGHT ? 0x0b0c11 : 0xf6f5ef), 0);
 			lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
 			lv_obj_set_style_radius(l, 12, 0);
 			lv_obj_set_style_pad_hor(l, 12, 0);

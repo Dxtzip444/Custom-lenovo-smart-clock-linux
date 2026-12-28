@@ -120,7 +120,7 @@ static void ear_tempo(void)
 	ear.bpm = 60 * SN_RATE / (float)SN_HOP / ea.period;
 	float bin[32] = {0}, top = -1;
 	for (int i = 0; i < EA_ONS; i++) {
-		float q = fmodf((ea.hop - EA_ONS + i) / ea.period, 1);
+		float q = fmod((ea.hop + (double)i) / ea.period + 64 - EA_ONS / ea.period, 1); /* never below 0: a period is 28 hops or more */
 		bin[(int)(q * 32) & 31] += x[i];
 	}
 	for (int i = 0; i < 32; i++)
@@ -225,6 +225,9 @@ static void ear_tick(float dt, float t, float wind)
 	ear.drop = ear.drop < .01f ? 0 : ear.drop * expf(-dt * 1.1f);
 	if (sn.next) {
 		long long now = sn.done + (long long)(snd.ago * SN_HOP);
+		if (ea.done > sn.done) /* a new stream counts from the start again */
+			for (int k = 0; k < 3; k++)
+				ea.struck[k] = sn.done - SN_RATE * 10;
 		if (ea.done > sn.done || sn.done - ea.done > 6 * SN_HOP)
 			ea.done = sn.done;
 		for (; ea.done < sn.done; ea.done += SN_HOP)
@@ -241,7 +244,7 @@ static void ear_tick(float dt, float t, float wind)
 			ea.seen = ea.hop;
 			ear_tempo();
 		}
-		ear.beat = ear.bpm > 0 ? fmodf(ea.hop / ea.period - ea.off + 1 + snd.ago / ea.period, 1) : 0;
+		ear.beat = ear.bpm > 0 ? fmod((ea.hop + (double)snd.ago) / ea.period - ea.off + 1, 1) : 0;
 	}
 	if (!heard) {
 		float fade = expf(-dt * 5);

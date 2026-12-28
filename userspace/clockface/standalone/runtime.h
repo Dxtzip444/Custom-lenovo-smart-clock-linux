@@ -385,6 +385,7 @@ static void read_weather(void)
 			wx_now.ok = fscanf(f, "%d|%d|%d|%d", &wx_now.wind, &wx_now.wind_dir, &wx_now.humidity,
 					   &wx_now.cloud) == 4;
 			wx_now.wind = LV_CLAMP(0, wx_now.wind, 250);
+			wx_now.wind_dir = (wx_now.wind_dir % 360 + 360) % 360;
 			fclose(f);
 			dirty = true;
 		}

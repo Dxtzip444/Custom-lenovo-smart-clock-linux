@@ -27,11 +27,8 @@ static double sides(long long i, int s) /* low on the left, high on the right */
 {
 	return .3 * sin(2 * M_PI * (s ? 4000 : 200) * i / SN_RATE);
 }
-static void attend(double (*what)(long long, int), double seconds)
+static void listen(double (*what)(long long, int), double seconds) /* a stream counts from 0 */
 {
-	snd_off();
-	memset(&ea, 0, sizeof ea);
-	memset(&ear, 0, sizeof ear);
 	play = what;
 	speaker = 0;
 	for (double t = 0; t < seconds; t += .033) {
@@ -39,6 +36,13 @@ static void attend(double (*what)(long long, int), double seconds)
 		ear_tick(.033f, t, 10);
 		speaker += SN_RATE * .033;
 	}
+}
+static void attend(double (*what)(long long, int), double seconds)
+{
+	snd_off();
+	memset(&ea, 0, sizeof ea);
+	memset(&ear, 0, sizeof ear);
+	listen(what, seconds);
 }
 int main(void)
 {
@@ -55,6 +59,11 @@ int main(void)
 		assert(ear.drops == 0);
 	}
 	beat_len = .5;
+	attend(kit, 20);
+	unsigned before = ear.kicks;
+	snd_off(); /* a menu, or the end of the song. The next one is heard from its first beat */
+	listen(kit, 8);
+	assert(ear.kicks - before >= 6 && ear.kick >= 0);
 	attend(drops, 10.9);
 	assert(ear.drops == 0 && ear.lull > .9f);
 	attend(drops, 12);
