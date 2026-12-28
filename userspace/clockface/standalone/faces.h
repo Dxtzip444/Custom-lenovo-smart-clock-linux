@@ -289,9 +289,10 @@ static void step_scene(lv_timer_t *timer)
 		window = now;
 		cpu = used;
 	}
-	/* Leave room for touch, audio and the daemon: at most ~45% of one of the four cores for a moving face. */
+	/* Leave room for touch, audio and the daemon: at most ~45% of one of the four cores for a moving face, and
+	 * ~60% when others help, as the players then have a core of their own. */
 	if (now - window > 4000) {
-		double load = (used - cpu) / (now - window), limit = moving ? .45 : .12;
+		double load = (used - cpu) / (now - window), limit = !moving ? .12 : crew > 1 ? .6 : .45;
 		if (load > limit)
 			slow = fminf(slow * 1.25f, 3);
 		else if (load < limit * .6 && slow > 1)
