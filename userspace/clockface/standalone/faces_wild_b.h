@@ -188,7 +188,7 @@ static void scope2_step(void)
 				for (int side = -1; side <= 1; side += 2) {
 					n = 0;
 					for (int i = 0; i < SN_WAVE - 60; i += 3) {
-						float X = soft(ear.wave[1][1], i) * 1.6f + soft(ear.wave[1][0], i + 22) * .8f, Y = soft(ear.wave[1][0], i), Z = soft(ear.wave[1][0], i + 45), u = X * ca - Z * sa, v = X * sa + Z * ca, w = Y * cb - v * sb, d = 2.6f / (2.6f + Y * sb + v * cb);
+						float X = soft(ear.wave[1][1], i) * 1.6f + soft(ear.wave[1][0], i + 22) * .8f, Y = soft(ear.wave[1][0], i), Z = soft(ear.wave[1][0], i + 45), u = X * ca - Z * sa, v = X * sa + Z * ca, w = Y * cb - v * sb, d = 2.6f / fmaxf(2.6f + Y * sb + v * cb, .4f);
 						path[n][0] = 400 + side * (st(120, 100) + u * 330 * size * d);
 						path[n++][1] = cy + w * st(235, 120) * size * d;
 					}

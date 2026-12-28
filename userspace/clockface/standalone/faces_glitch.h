@@ -27,7 +27,8 @@ static bool gl_time(struct gl_time *g, struct type t)
 /* A row of the time as light, its red and blue pulled apart by split. Slid sideways by dx. */
 static void gl_row(const struct gl_time *g, int y, int dx, int split, float a)
 {
-	const uint8_t *m = g->mask[y] + GL_PAD - dx;
+	const int most = GL_PAD - LV_MIN(split, GL_PAD);
+	const uint8_t *m = g->mask[y] + GL_PAD - LV_CLAMP(-most, dx, most);
 	if (!split) {
 		fx_row(0, y, PW, 0xfafaff, m, 257 * a, false);
 		return;
